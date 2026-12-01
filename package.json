@@ -3,10 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler pages dev public --d1 DB=card-crm-local --binding DEV_MODE=true --binding ADMIN_EMAILS=admin@example.com --port 8788",
+    "dev": "wrangler dev --var DEV_MODE:true --var ADMIN_EMAILS:admin@example.com --port 8788",
     "test": "node tests/run.js"
   },
   "devDependencies": {
-    "wrangler": "4.40.0"
+    "wrangler": "4.169.1"
   }
 }

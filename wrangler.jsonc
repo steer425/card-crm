@@ -1,0 +1,13 @@
+// Cloudflare Workers 設定（Workers Builds 會執行 npx wrangler deploy）
+{
+  "name": "fm-card-crm",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-09-01",
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  // 保留在 Cloudflare 後台設定的 ADMIN_EMAILS、ACCESS_TEAM_DOMAIN、ACCESS_AUD，部署時不覆蓋
+  "keep_vars": true,
+  "d1_databases": [
+    { "binding": "DB", "database_name": "card-crm" }
+  ],
+  "observability": { "enabled": true }
+}

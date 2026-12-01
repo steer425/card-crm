@@ -3,7 +3,7 @@
 FutureMed Custom Relationship Management：名片客戶管理雲端版。
 
 - 前端：`public/`（純 HTML + JS，無建置步驟）
-- 後端：Cloudflare Pages Functions（`functions/api/[[path]].js` → `lib/api.js`）
+- 後端：Cloudflare Workers（`src/worker.js`：`/api/*` → `lib/api.js`，其餘由 `public/` 靜態資源提供），設定在 `wrangler.jsonc`
 - 資料庫：Cloudflare D1（SQLite），資料表第一次被呼叫時自動建立
 - 登入：Cloudflare Access（Email 驗證碼或 Google），後端驗證 Access JWT 簽章
 - 名片掃描：瀏覽器內 Tesseract.js（繁中＋英文），圖片不上傳
@@ -24,14 +24,14 @@ FutureMed Custom Relationship Management：名片客戶管理雲端版。
 
 | 設定位置 | 名稱 | 值 |
 | --- | --- | --- |
-| Pages → 設定 → 繫結 | D1 資料庫 | 變數名稱 `DB` |
-| Pages → 設定 → 變數和祕密 | `ADMIN_EMAILS` | 初始管理員 Email（多個用逗號分隔） |
+| `wrangler.jsonc` | D1 資料庫 | 綁定名稱 `DB`、資料庫名稱 `card-crm`（部署時自動建立或沿用同名資料庫） |
+| Worker → 設定 → 變數和祕密 | `ADMIN_EMAILS` | 初始管理員 Email（多個用逗號分隔） |
 | 同上 | `ACCESS_TEAM_DOMAIN` | `https://<團隊名稱>.cloudflareaccess.com` |
 | 同上 | `ACCESS_AUD` | Access 應用程式的 Application Audience (AUD) Tag |
 
-Pages 建置設定：框架「無」、建置命令留空、輸出目錄 `public`。
+Workers Builds 設定：建置命令留空、部署命令 `npx wrangler deploy`、根目錄 `/`。`keep_vars` 已開啟，後台設定的變數不會被部署覆蓋。
 
-Access 應用程式需同時保護 `<專案>.pages.dev` 與 `*.<專案>.pages.dev`（預覽網址）。
+Access：Worker → 設定 → 網域和路由 → `workers.dev` 開啟 Cloudflare Access；預覽網址（Preview URLs）請關閉或一併保護。
 
 **不要在正式環境設定 `DEV_MODE`**：它只供本機測試，會讓伺服器接受未驗證的 `X-Dev-Email` 標頭。缺少 `ACCESS_*` 時 API 一律回 503，不會放行。
 
