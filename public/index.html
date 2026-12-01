@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>名片客戶管理 CRM</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- 載入中 / 錯誤 -->
+<section id="bootView" class="center-view">
+  <div class="login-box"><h1>名片客戶管理 CRM</h1><p class="sub" id="bootMsg">載入中…</p></div>
+</section>
+
+<!-- 帳號申請 -->
+<section id="applyView" class="center-view hidden">
+  <form class="login-box wide" id="applyForm" autocomplete="on">
+    <h1>申請使用名片 CRM</h1>
+    <p class="sub">登入身分：<b id="apEmail"></b>　<a href="/cdn-cgi/access/logout">換帳號</a></p>
+    <div id="apStatus"></div>
+    <div id="apFields">
+      <div class="field"><label for="apName">姓名 *</label><input type="text" id="apName" maxlength="50" required></div>
+      <div class="field"><label for="apCompany">公司</label><input type="text" id="apCompany" maxlength="100"></div>
+      <div class="field"><label for="apDept">部門／職稱</label><input type="text" id="apDept" maxlength="100"></div>
+      <div class="field"><label for="apPhone">聯絡電話</label><input type="text" id="apPhone" maxlength="50"></div>
+      <div class="field"><label for="apReason">申請原因</label><textarea id="apReason" rows="3" maxlength="500"></textarea></div>
+      <div class="err" id="apErr"></div>
+      <button class="btn pri" style="width:100%;padding:10px" type="submit" id="apSubmit">送出申請</button>
+    </div>
+  </form>
+</section>
+
+<!-- 主畫面 -->
+<section id="appView" class="hidden">
+  <header>
+    <div class="brand">名片 CRM</div>
+    <nav>
+      <button data-tab="cards" class="active">客戶名片</button>
+      <button data-tab="add" id="navAdd">新增客戶</button>
+      <button data-tab="users" id="navUsers">帳號管理 <span class="badge hidden" id="pendingBadge"></span></button>
+      <button data-tab="data" id="navData">資料與備份</button>
+      <button data-tab="audit" id="navAudit">操作紀錄</button>
+    </nav>
+    <div class="who"><span id="whoName"></span><span class="sync" id="syncState" title="與雲端同步狀態"></span>
+      <a class="btn sm" href="/cdn-cgi/access/logout">登出</a></div>
+  </header>
+
+  <main>
+    <!-- 客戶名片 -->
+    <div id="tab-cards">
+      <div class="toolbar">
+        <input type="search" id="q" placeholder="搜尋公司、姓名、電話、Email…">
+        <select id="fCat"><option value="">全部分類</option></select>
+        <select id="fRole">
+          <option value="">全部角色</option>
+          <option value="r_dm">決策主管</option><option value="r_pro">專業人員</option>
+          <option value="r_sales">業務窗口</option><option value="r_admin">行政窗口</option><option value="r_fin">財務窗口</option>
+        </select>
+        <span class="stat" id="stat"></span>
+        <span class="spacer"></span>
+        <button class="btn" id="btnExpCsv2">匯出 CSV</button>
+        <button class="btn pri" id="btnAdd">＋ 新增名片</button>
+      </div>
+      <div class="panel">
+        <div class="tbl-wrap"><table>
+          <thead><tr id="thead"></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table></div>
+        <div class="pager">
+          <span class="stat">每頁</span>
+          <select id="pageSize" style="width:auto"><option>20</option><option selected>50</option><option>100</option></select>
+          <button class="btn sm" id="pgPrev">上一頁</button>
+          <span class="stat" id="pgInfo"></span>
+          <button class="btn sm" id="pgNext">下一頁</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 新增客戶（掃描名片） -->
+    <div id="tab-add" class="hidden">
+      <div class="scan-grid">
+        <div class="panel pad">
+          <h3 class="h">1. 拍攝或上傳名片</h3>
+          <div class="toolbar">
+            <button class="btn pri" id="btnCam">開啟相機</button>
+            <label class="btn" for="fileImg" style="margin:0">上傳圖片</label>
+            <input type="file" id="fileImg" accept="image/*" class="hidden">
+            <button class="btn hidden" id="btnShot">拍照</button>
+            <button class="btn hidden" id="btnCamOff">關閉相機</button>
+            <button class="btn hidden" id="btnRotate" title="向右旋轉 90 度後重新辨識">旋轉 ↻</button>
+          </div>
+          <video id="camVideo" class="hidden" playsinline muted></video>
+          <canvas id="scanCanvas" class="hidden"></canvas>
+          <div id="ocrProgress" class="progress hidden"><div></div><span></span></div>
+          <p class="muted" id="scanHint">手機可直接拍照；電腦可用網路攝影機或上傳名片照片。第一次辨識需下載約 20MB 的中文字庫，之後會快很多。圖片只在你的瀏覽器裡辨識，不會上傳。</p>
+          <h3 class="h hidden" id="ocrTitle">2. 辨識結果（選擇每一行要放到哪個欄位）</h3>
+          <div id="ocrLines"></div>
+        </div>
+        <div class="panel pad">
+          <h3 class="h">3. 確認客戶資料</h3>
+          <form id="addForm"><div class="grid" id="addGrid"></div><div class="err" id="addErr"></div>
+            <div id="dupWarn"></div>
+            <div class="toolbar" style="margin-top:12px"><span class="spacer"></span>
+              <button class="btn" type="button" id="btnAddClear">清空</button>
+              <button class="btn pri" type="submit">儲存客戶</button></div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- 帳號管理 -->
+    <div id="tab-users" class="hidden">
+      <div class="toolbar"><span class="stat">新使用者用自己的 Email 登入後會送出申請，核准後才看得到名片。角色：管理員＝全部權限；編輯者＝可新增/修改/刪除名片；檢視者＝只能查看。</span>
+        <span class="spacer"></span><button class="btn pri" id="btnAddUser">＋ 直接加入帳號</button></div>
+      <div class="panel"><div class="tbl-wrap"><table>
+        <thead><tr><th class="nosort">Email</th><th class="nosort">姓名</th><th class="nosort hide-m">公司／部門</th><th class="nosort">角色</th><th class="nosort">狀態</th><th class="nosort hide-m">申請時間</th><th class="nosort hide-m">最後使用</th><th class="nosort">操作</th></tr></thead>
+        <tbody id="userBody"></tbody></table></div></div>
+    </div>
+
+    <!-- 資料與備份 -->
+    <div id="tab-data" class="hidden">
+      <div class="panel pad">
+        <div class="notice">名片存在雲端資料庫，所有人看到同一份。系統每天第一次有人使用時自動備份一次，保留最近 30 天；匯入與還原前也會自動先備份。</div>
+        <h3 class="h">匯出目前資料</h3>
+        <button class="btn" id="btnExpCsv">下載名片 CSV（Excel 可開）</button>
+        <button class="btn" id="btnExpJson">下載名片 JSON</button>
+        <h3 class="h">備份</h3>
+        <div class="toolbar"><button class="btn pri" id="btnBackupNow">立即備份</button><span class="stat" id="backupStat"></span></div>
+        <div class="tbl-wrap"><table>
+          <thead><tr><th class="nosort">時間</th><th class="nosort">類型</th><th class="nosort">筆數</th><th class="nosort hide-m">建立者</th><th class="nosort">操作</th></tr></thead>
+          <tbody id="backupBody"></tbody></table></div>
+        <h3 class="h">匯入名片</h3>
+        <p class="muted">支援原始「名片資料管理」CSV、本系統匯出的 CSV／JSON，以及舊版單機 CRM 的 JSON 備份。名片編號相同者更新，不同者新增；匯入前會自動備份。</p>
+        <input type="file" id="fileImport" accept=".csv,.json,text/csv,application/json">
+      </div>
+    </div>
+
+    <!-- 操作紀錄 -->
+    <div id="tab-audit" class="hidden">
+      <div class="toolbar"><span class="stat">最近 300 筆操作</span><span class="spacer"></span><button class="btn" id="btnAuditReload">重新整理</button></div>
+      <div class="panel"><div class="tbl-wrap"><table>
+        <thead><tr><th class="nosort">時間</th><th class="nosort">使用者</th><th class="nosort">動作</th><th class="nosort">對象</th></tr></thead>
+        <tbody id="auditBody"></tbody></table></div></div>
+    </div>
+  </main>
+</section>
+
+<div id="modalRoot"></div>
+<div id="toast"></div>
+
+<script src="scan-guess.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,538 @@
+'use strict';
+/* 名片 CRM 雲端版前端：資料一律經 /api 讀寫 D1，所有人共用同一份。 */
+
+/* ---------- 欄位定義 ---------- */
+const FIELDS = [
+  {k:'id',      label:'名片編號'},
+  {k:'cat',     label:'分類'},
+  {k:'company', label:'中文公司/機構', span:2},
+  {k:'abbr',    label:'英文縮稱'},
+  {k:'name',    label:'中文姓名'},
+  {k:'ename',   label:'英文名'},
+  {k:'title',   label:'職稱'},
+  {k:'dept',    label:'部門'},
+  {k:'tel',     label:'公司電話'},
+  {k:'mobile',  label:'手機'},
+  {k:'line',    label:'Line'},
+  {k:'email',   label:'Email', span:2},
+  {k:'addr',    label:'地址', span:3},
+  {k:'app',     label:'應用'},
+  {k:'coop',    label:'合作項目', span:2},
+  {k:'source',  label:'認識來源'},
+  {k:'created', label:'建檔日期 (yyyymmdd)'},
+  {k:'note',    label:'備註', span:3, area:1},
+];
+const ROLE_FIELDS = [
+  {k:'r_dm',label:'決策主管'},{k:'r_pro',label:'專業人員'},{k:'r_sales',label:'業務窗口'},
+  {k:'r_admin',label:'行政窗口'},{k:'r_fin',label:'財務窗口'}];
+const CSV_HEAD = ['名片編號','分類','中文公司/機構','英文縮稱','中文姓名','英文名','職稱','部門','公司電話','手機','Line','Email','地址','應用','合作項目','決策\n主管','專業\n人員','業務\n窗口','行政\n窗口','財務\n窗口','認識來源','建檔日期\nyyyymmdd','備註'];
+const CSV_KEYS = ['id','cat','company','abbr','name','ename','title','dept','tel','mobile','line','email','addr','app','coop','r_dm','r_pro','r_sales','r_admin','r_fin','source','created','note'];
+const LIST_COLS = [
+  {k:'id',label:'編號',nw:1},{k:'cat',label:'分類',nw:1},{k:'company',label:'公司/機構'},{k:'name',label:'姓名'},
+  {k:'title',label:'職稱',m:1},{k:'mobile',label:'手機',m:1,nw:1},{k:'tel',label:'公司電話',m:1,nw:1},{k:'email',label:'Email',m:1},
+  {k:'_roles',label:'角色',nosort:1,m:1,nw:1},{k:'created',label:'建檔日期',m:1,nw:1}];
+const ROLE_NAMES = {admin:'管理員', editor:'編輯者', viewer:'檢視者'};
+const STATUS_NAMES = {pending:'待審核', approved:'已核准', rejected:'已拒絕', disabled:'已停用'};
+const ACTION_NAMES = {card_create:'新增名片',card_update:'修改名片',card_delete:'刪除名片',card_import:'匯入名片',
+  user_apply:'申請帳號',user_approve:'核准帳號',user_reject:'拒絕申請',user_disable:'停用帳號',user_reset:'改回待審',user_update:'修改帳號',
+  user_delete:'刪除帳號',user_add:'加入帳號',user_bootstrap_admin:'初始管理員',backup_create:'手動備份',backup_download:'下載備份',backup_restore:'還原備份'};
+
+/* ---------- 工具 ---------- */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove('show'),2400)}
+function today(){const d=new Date();return d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')}
+const fmtTime=t=>t?new Date(t).toLocaleString('zh-TW',{hour12:false}):'—';
+function show(id){['#bootView','#applyView','#appView'].forEach(x=>$(x).classList.toggle('hidden',x!==id))}
+
+async function api(path,opt={}){
+  const headers={'X-CRM':'1'};
+  if(opt.body!==undefined) headers['Content-Type']='application/json';
+  try{const dev=localStorage.getItem('crm_dev_email'); if(dev) headers['X-Dev-Email']=dev;}catch(e){}
+  let r;
+  try{ r=await fetch('/api/'+path,{method:opt.method||'GET',headers,body:opt.body!==undefined?JSON.stringify(opt.body):undefined,credentials:'same-origin',cache:'no-store'}); }
+  catch(e){ throw Object.assign(new Error('網路連線失敗，請檢查網路後再試'),{status:0}); }
+  const ct=r.headers.get('Content-Type')||'';
+  if(!ct.includes('application/json')){
+    // Access 登入逾時時會被導到登入頁（回傳 HTML）
+    if(r.status===200||r.status===302||r.redirected) throw Object.assign(new Error('登入已逾時，請重新整理頁面'),{status:401});
+    throw Object.assign(new Error('伺服器回應異常（'+r.status+'）'),{status:r.status});
+  }
+  const data=await r.json();
+  if(!r.ok) throw Object.assign(new Error(data.error||('錯誤 '+r.status)),{status:r.status,data});
+  return data;
+}
+
+/* ---------- 對話框 ---------- */
+function openModal(html,narrow){
+  const bg=document.createElement('div');bg.className='modal-bg';
+  bg.innerHTML=`<div class="modal ${narrow?'narrow':''}">${html}</div>`;
+  $('#modalRoot').appendChild(bg);
+  bg.addEventListener('mousedown',e=>{if(e.target===bg && !bg.dataset.locked) bg.remove()});
+  const f=bg.querySelector('input:not([type=hidden]):not([readonly]),select,textarea'); if(f) setTimeout(()=>f.focus(),30);
+  return bg;
+}
+function alertBox(msg){const m=openModal(`<h2>提示</h2><div class="body" style="white-space:pre-wrap">${esc(msg)}</div><div class="foot"><button class="btn pri" data-x>確定</button></div>`,1);m.querySelector('[data-x]').onclick=()=>m.remove()}
+function confirmBox(msg,onYes,yesText='確定刪除'){
+  const m=openModal(`<h2>請確認</h2><div class="body" style="white-space:pre-wrap">${esc(msg)}</div><div class="foot"><button class="btn" data-n>取消</button><button class="btn danger" data-y>${esc(yesText)}</button></div>`,1);
+  m.querySelector('[data-n]').onclick=()=>m.remove();
+  m.querySelector('[data-y]').onclick=()=>{m.remove();onYes()};
+}
+async function busy(btn,fn){ if(btn){btn.disabled=true;} try{ return await fn(); } catch(e){ alertBox(e.message); } finally{ if(btn) btn.disabled=false; } }
+
+/* ---------- 狀態 ---------- */
+let me=null, myEmail='', cards=[], cardVersion=0, loadedOnce=false;
+const canEdit=()=>me&&(me.role==='admin'||me.role==='editor');
+const isAdmin=()=>me&&me.role==='admin';
+
+/* ---------- 啟動 ---------- */
+async function boot(){
+  show('#bootView');
+  let r;
+  try{ r=await api('me'); }
+  catch(e){ $('#bootMsg').textContent=e.message; return; }
+  myEmail=r.email; me=r.user;
+  if(!me||me.status!=='approved'){ showApply(); return; }
+  await enterApp();
+}
+
+/* ---------- 申請 ---------- */
+function showApply(){
+  show('#applyView');
+  $('#apEmail').textContent=myEmail;
+  const st=$('#apStatus'), u=me;
+  $('#apFields').classList.remove('hidden');
+  if(u){ $('#apName').value=u.display||''; $('#apCompany').value=u.company||''; $('#apDept').value=u.dept||''; $('#apPhone').value=u.phone||''; $('#apReason').value=u.reason||''; }
+  if(!u){ st.innerHTML='<div class="notice">您還沒有使用權限。請填寫以下資料送出申請，管理員核准後即可使用。</div>'; $('#apSubmit').textContent='送出申請'; }
+  else if(u.status==='pending'){ st.innerHTML=`<div class="ok-box">已於 ${esc(fmtTime(u.applied_at))} 送出申請，正在等待管理員審核。核准後重新整理此頁即可使用。</div>`; $('#apSubmit').textContent='更新申請資料'; }
+  else if(u.status==='rejected'){ st.innerHTML=`<div class="notice">您的申請未通過${u.review_note?'：'+esc(u.review_note):''}。如需重新申請，請修改資料後再送出。</div>`; $('#apSubmit').textContent='重新申請'; }
+  else if(u.status==='disabled'){ st.innerHTML='<div class="notice">您的帳號已被停用，請洽管理員。</div>'; $('#apFields').classList.add('hidden'); }
+}
+$('#applyForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  busy($('#apSubmit'),async()=>{
+    await api('apply',{method:'POST',body:{display:$('#apName').value,company:$('#apCompany').value,dept:$('#apDept').value,phone:$('#apPhone').value,reason:$('#apReason').value}});
+    const r=await api('me'); me=r.user; showApply(); toast('申請已送出');
+  });
+});
+
+/* ---------- 進入主畫面 ---------- */
+async function enterApp(){
+  show('#appView');
+  $('#whoName').textContent=`${me.display||myEmail}（${ROLE_NAMES[me.role]}）`;
+  $('#navAdd').classList.toggle('hidden',!canEdit());
+  ['#navUsers','#navData','#navAudit'].forEach(s=>$(s).classList.toggle('hidden',!isAdmin()));
+  $('#btnAdd').classList.toggle('hidden',!canEdit());
+  buildAddForm();
+  switchTab(location.hash.slice(1)||'cards');
+  await loadCards(true);
+  if(isAdmin()) refreshPending();
+  setInterval(()=>{ if(document.visibilityState==='visible') syncNow(); },60000);
+  document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') syncNow(); });
+}
+
+/* ---------- 同步 ---------- */
+function setSync(ok,msg){const s=$('#syncState');s.className='sync '+(ok?'ok':'bad');s.textContent=ok?'● 已同步':'● '+msg;s.title=ok?'最後同步 '+new Date().toLocaleTimeString('zh-TW',{hour12:false}):msg}
+async function loadCards(full){
+  try{
+    const r=await api('cards'+(full||!loadedOnce?'':'?since='+cardVersion));
+    if(r.full){ cards=r.cards; loadedOnce=true; }
+    else if(r.cards.length||r.deleted.length){
+      const map=new Map(cards.map(c=>[c.id,c]));
+      r.cards.forEach(c=>map.set(c.id,c)); r.deleted.forEach(id=>map.delete(id));
+      cards=[...map.values()];
+    }
+    const changed=r.full||r.cards.length||r.deleted.length;
+    cardVersion=Math.max(cardVersion,r.version||0);
+    if(changed){ buildCatFilter(); renderCards(); }
+    setSync(true);
+  }catch(e){ setSync(false,e.status===401?'需重新登入':'離線'); if(full) alertBox(e.message); }
+}
+const syncNow=()=>{ loadCards(false); if(isAdmin()) refreshPending(); };
+function applyLocal(card){ const i=cards.findIndex(c=>c.id===card.id); if(i>=0) cards[i]=card; else cards.push(card); buildCatFilter(); renderCards(); }
+
+/* ---------- 分頁籤 ---------- */
+document.querySelectorAll('header nav button').forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
+function switchTab(t){
+  if(!['cards','add','users','data','audit'].includes(t)) t='cards';
+  if(['users','data','audit'].includes(t)&&!isAdmin()) t='cards';
+  if(t==='add'&&!canEdit()) t='cards';
+  document.querySelectorAll('header nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));
+  ['cards','add','users','data','audit'].forEach(x=>$('#tab-'+x).classList.toggle('hidden',x!==t));
+  history.replaceState(null,'','#'+t);
+  if(t==='users') renderUsers();
+  if(t==='data') renderBackups();
+  if(t==='audit') renderAudit();
+  if(t!=='add') stopCam();
+}
+
+/* ============ 名片列表 ============ */
+let sortKey='id', sortDir=1, page=1;
+function buildCatFilter(){
+  const sel=$('#fCat'), cur=sel.value, cats=[...new Set(cards.map(c=>c.cat).filter(Boolean))].sort();
+  sel.innerHTML='<option value="">全部分類</option>'+cats.map(c=>`<option ${c===cur?'selected':''}>${esc(c)}</option>`).join('')+'<option value="__none">（未分類）</option>';
+  if(cur==='__none') sel.value='__none';
+}
+function rolesHtml(c){return ROLE_FIELDS.filter(r=>c[r.k]).map(r=>`<span class="tag">${r.label}</span>`).join('')}
+function filtered(){
+  const q=$('#q').value.trim().toLowerCase(), cat=$('#fCat').value, role=$('#fRole').value;
+  let list=cards.filter(c=>{
+    if(cat==='__none'){ if(c.cat) return false; } else if(cat && c.cat!==cat) return false;
+    if(role && !c[role]) return false;
+    if(q){ const hay=CSV_KEYS.map(k=>c[k]||'').join(' ').toLowerCase(); const digits=q.replace(/\D/g,'');
+      if(!q.split(/\s+/).every(t=>hay.includes(t)) && !(digits.length>=4 && hay.replace(/\D/g,'').includes(digits))) return false; }
+    return true;
+  });
+  list.sort((a,b)=>String(a[sortKey]||'').localeCompare(String(b[sortKey]||''),'zh-Hant',{numeric:true})*sortDir);
+  return list;
+}
+function renderCards(){
+  $('#thead').innerHTML=LIST_COLS.map(c=>`<th class="${c.nosort?'nosort':''} ${c.m?'hide-m':''}" data-k="${c.k}">${c.label}${sortKey===c.k?(sortDir>0?' ▲':' ▼'):''}</th>`).join('')+'<th class="nosort">操作</th>';
+  const list=filtered(), ps=+$('#pageSize').value, pages=Math.max(1,Math.ceil(list.length/ps));
+  if(page>pages) page=pages;
+  const rows=list.slice((page-1)*ps,page*ps);
+  $('#tbody').innerHTML=rows.length?rows.map(c=>`<tr>${LIST_COLS.map(col=>`<td class="${col.m?'hide-m':''} ${col.nw?'nw':''}">${col.k==='_roles'?rolesHtml(c):esc(c[col.k])}</td>`).join('')}
+    <td class="actions"><button class="btn sm" data-view="${esc(c.id)}">檢視</button>${canEdit()?` <button class="btn sm" data-edit="${esc(c.id)}">編輯</button> <button class="btn sm danger" data-del="${esc(c.id)}">刪除</button>`:''}</td></tr>`).join('')
+    :`<tr><td colspan="${LIST_COLS.length+1}" class="muted" style="text-align:center;padding:30px">${cards.length?'沒有符合條件的名片':'目前沒有名片資料'}</td></tr>`;
+  $('#stat').textContent=`共 ${list.length} 筆（全部 ${cards.length} 筆）`;
+  $('#pgInfo').textContent=`第 ${page} / ${pages} 頁`;
+  $('#pgPrev').disabled=page<=1; $('#pgNext').disabled=page>=pages;
+}
+$('#thead').addEventListener('click',e=>{const th=e.target.closest('th');if(!th||th.classList.contains('nosort'))return;const k=th.dataset.k;if(sortKey===k)sortDir=-sortDir;else{sortKey=k;sortDir=1}renderCards()});
+let qTimer; $('#q').addEventListener('input',()=>{clearTimeout(qTimer);qTimer=setTimeout(()=>{page=1;renderCards()},150)});
+['#fCat','#fRole','#pageSize'].forEach(s=>$(s).addEventListener('change',()=>{page=1;renderCards()}));
+$('#pgPrev').onclick=()=>{page--;renderCards()}; $('#pgNext').onclick=()=>{page++;renderCards()};
+$('#tbody').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  if(b.dataset.view) viewCard(b.dataset.view);
+  if(b.dataset.edit) editCard(b.dataset.edit);
+  if(b.dataset.del) delCard(b.dataset.del);
+});
+$('#btnAdd').onclick=()=>editCard(null);
+
+function viewCard(id){
+  const c=cards.find(x=>x.id===id); if(!c) return;
+  const m=openModal(`<h2>${esc(c.name||c.ename||'(未填姓名)')} — ${esc(c.company||'')}</h2><div class="body detail"><dl>
+    ${FIELDS.map(f=>`<dt>${f.label}</dt><dd style="white-space:pre-wrap">${f.k==='email'&&c.email?`<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`:esc(c[f.k])||'<span class="muted">—</span>'}</dd>`).join('')}
+    <dt>角色</dt><dd>${rolesHtml(c)||'<span class="muted">—</span>'}</dd>
+    <dt>最後修改</dt><dd class="muted">${esc(c._by||'')}　${esc(fmtTime(c._v))}</dd>
+    </dl></div><div class="foot">${canEdit()?'<button class="btn" data-e>編輯</button>':''}<button class="btn pri" data-x>關閉</button></div>`);
+  m.querySelector('[data-x]').onclick=()=>m.remove();
+  const e=m.querySelector('[data-e]'); if(e) e.onclick=()=>{m.remove();editCard(id)};
+}
+
+function fieldInputs(c,opts={}){
+  const cats=[...new Set(cards.map(x=>x.cat).filter(Boolean))].sort();
+  return `${FIELDS.map(f=>`<div class="${f.span?'span'+f.span:''}"><label>${f.label}${f.k==='id'&&opts.idHint?'<span class="muted">（'+opts.idHint+'）</span>':''}</label>
+      ${f.area?`<textarea name="${f.k}" rows="2">${esc(c[f.k])}</textarea>`:
+      `<input type="text" name="${f.k}" value="${esc(c[f.k])}" ${f.k==='cat'?`list="catList${opts.sfx||''}"`:''} ${f.k==='id'&&opts.idLocked?'readonly style="background:#f3f5f8"':''}>`}</div>`).join('')}
+    <div class="span3"><label>角色</label><div class="checks">${ROLE_FIELDS.map(r=>`<label><input type="checkbox" name="${r.k}" ${c[r.k]?'checked':''}> ${r.label}</label>`).join('')}</div></div>
+    <datalist id="catList${opts.sfx||''}">${cats.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`;
+}
+function readForm(fm){
+  const d={}; FIELDS.forEach(f=>d[f.k]=fm.elements[f.k].value.trim());
+  ROLE_FIELDS.forEach(r=>d[r.k]=fm.elements[r.k].checked?'V':''); return d;
+}
+function localCheck(d){
+  if(!d.company && !d.name && !d.ename) return '公司、中文姓名、英文名至少填一項';
+  if(d.created && !/^\d{8}$/.test(d.created)) return '建檔日期格式需為 yyyymmdd（8 位數字）';
+  if(d.email && !d.email.split(/[;；,，/\s]+/).filter(Boolean).every(e=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))) return 'Email 格式不正確（多個請用分號隔開）';
+  return '';
+}
+
+function editCard(id){
+  if(!canEdit()) return;
+  const isNew=!id, c=isNew?{created:today()}:cards.find(x=>x.id===id); if(!c) return;
+  const m=openModal(`<h2>${isNew?'新增名片':'編輯名片 '+esc(c.id)}</h2><form class="body" id="cardForm"><div class="grid">
+    ${fieldInputs(c,{idLocked:!isNew,idHint:isNew?'留空自動編號':''})}
+    </div><div class="err" id="cfErr"></div></form>
+    <div class="foot"><button class="btn" data-n>取消</button><button class="btn pri" data-y>儲存</button></div>`);
+  m.querySelector('[data-n]').onclick=()=>m.remove();
+  const save=()=>busy(m.querySelector('[data-y]'),async()=>{
+    const d=readForm(m.querySelector('#cardForm')), er=m.querySelector('#cfErr');
+    const le=localCheck(d); if(le){er.textContent=le;return;}
+    try{
+      const r=isNew?await api('cards',{method:'POST',body:d}):await api('cards/'+encodeURIComponent(id),{method:'PUT',body:{...d,_v:c._v}});
+      applyLocal(r.card); m.remove(); toast(isNew?'已新增名片 '+r.card.id:'已儲存變更');
+    }catch(e){ er.textContent=e.message; if(e.status===409||e.status===404) loadCards(false); }
+  });
+  m.querySelector('[data-y]').onclick=save;
+  m.querySelector('#cardForm').addEventListener('submit',e=>{e.preventDefault();save()});
+}
+function delCard(id){
+  const c=cards.find(x=>x.id===id); if(!c||!canEdit()) return;
+  confirmBox(`確定要刪除名片「${c.id} ${c.name||c.ename||''}（${c.company||''}）」嗎？\n刪除後可由管理員從每日備份找回。`,()=>busy(null,async()=>{
+    try{ await api('cards/'+encodeURIComponent(id)+'?v='+c._v,{method:'DELETE'}); cards=cards.filter(x=>x.id!==id); buildCatFilter(); renderCards(); toast('已刪除'); }
+    catch(e){ loadCards(false); throw e; }
+  }));
+}
+
+/* ============ 新增客戶（掃描名片） ============ */
+function buildAddForm(){ $('#addGrid').innerHTML=fieldInputs({created:today()},{idHint:'留空自動編號',sfx:'Add'}); }
+const addForm=$('#addForm');
+addForm.addEventListener('input',e=>{ if(['name','email','mobile','company'].includes(e.target.name)) checkDup(); });
+function checkDup(){
+  const d=readForm(addForm), hits=[];
+  const digits=s=>String(s||'').replace(/\D/g,'');
+  cards.forEach(c=>{
+    const why=[];
+    if(d.email&&c.email&&c.email.toLowerCase()===d.email.toLowerCase()) why.push('Email');
+    if(digits(d.mobile).length>=9&&digits(c.mobile).endsWith(digits(d.mobile).slice(-9))) why.push('手機');
+    if(d.name&&c.name===d.name&&d.company&&c.company&&(c.company.includes(d.company)||d.company.includes(c.company))) why.push('姓名＋公司');
+    if(why.length) hits.push({c,why});
+  });
+  $('#dupWarn').innerHTML=hits.length?`<div class="dup">可能重複（${hits.length} 筆）：${hits.slice(0,5).map(h=>`<a href="#" data-dup="${esc(h.c.id)}">${esc(h.c.id)} ${esc(h.c.name||h.c.ename)}（${esc(h.c.company)}）</a> — ${h.why.join('、')}相同`).join('<br>')}</div>`:'';
+}
+$('#dupWarn').addEventListener('click',e=>{const a=e.target.closest('[data-dup]');if(a){e.preventDefault();viewCard(a.dataset.dup)}});
+addForm.addEventListener('submit',e=>{
+  e.preventDefault();
+  busy(addForm.querySelector('[type=submit]'),async()=>{
+    const d=readForm(addForm), er=$('#addErr');
+    const le=localCheck(d); if(le){er.textContent=le;return;}
+    try{ const r=await api('cards',{method:'POST',body:d}); applyLocal(r.card); er.textContent=''; toast('已新增客戶 '+r.card.id); clearAdd(); }
+    catch(x){ er.textContent=x.message; }
+  });
+});
+$('#btnAddClear').onclick=()=>clearAdd();
+function clearAdd(){ buildAddForm(); $('#addErr').textContent=''; $('#dupWarn').innerHTML=''; $('#ocrLines').innerHTML=''; $('#ocrTitle').classList.add('hidden');
+  $('#scanCanvas').classList.add('hidden'); $('#btnRotate').classList.add('hidden'); scanImg=null; }
+
+// 相機
+let camStream=null, scanImg=null, scanRot=0;
+$('#btnCam').onclick=async()=>{
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ $('#fileImg').setAttribute('capture','environment'); $('#fileImg').click(); return; }
+  try{
+    camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
+    const v=$('#camVideo'); v.srcObject=camStream; await v.play();
+    v.classList.remove('hidden'); $('#scanCanvas').classList.add('hidden');
+    $('#btnShot').classList.remove('hidden'); $('#btnCamOff').classList.remove('hidden'); $('#btnCam').classList.add('hidden');
+  }catch(e){ alertBox('無法開啟相機：'+(e.name==='NotAllowedError'?'請允許瀏覽器使用相機':e.message)+'\n也可以改用「上傳圖片」。'); }
+};
+function stopCam(){ if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null;} $('#camVideo').classList.add('hidden');
+  $('#btnShot').classList.add('hidden'); $('#btnCamOff').classList.add('hidden'); $('#btnCam').classList.remove('hidden'); }
+$('#btnCamOff').onclick=stopCam;
+$('#btnShot').onclick=()=>{
+  const v=$('#camVideo'), c=document.createElement('canvas'); c.width=v.videoWidth; c.height=v.videoHeight;
+  c.getContext('2d').drawImage(v,0,0); stopCam(); scanImg=c; scanRot=0; runOcr();
+};
+$('#fileImg').onchange=e=>{
+  const f=e.target.files[0]; e.target.value=''; $('#fileImg').removeAttribute('capture'); if(!f) return;
+  const img=new Image(); img.onload=()=>{ scanImg=img; scanRot=0; URL.revokeObjectURL(img.src); runOcr(); };
+  img.onerror=()=>alertBox('無法讀取這張圖片'); img.src=URL.createObjectURL(f);
+};
+$('#btnRotate').onclick=()=>{ if(!scanImg) return; scanRot=(scanRot+90)%360; runOcr(); };
+
+function drawScan(){
+  const src=scanImg, w0=src.naturalWidth||src.width, h0=src.naturalHeight||src.height;
+  const scale=Math.min(1,2000/Math.max(w0,h0)), w=Math.round(w0*scale), h=Math.round(h0*scale);
+  const cv=$('#scanCanvas'), rot=scanRot%180!==0;
+  cv.width=rot?h:w; cv.height=rot?w:h;
+  const g=cv.getContext('2d'); g.save(); g.translate(cv.width/2,cv.height/2); g.rotate(scanRot*Math.PI/180);
+  g.drawImage(src,-w/2,-h/2,w,h); g.restore();
+  // 灰階＋提高對比，有助於辨識
+  const im=g.getImageData(0,0,cv.width,cv.height), p=im.data;
+  for(let i=0;i<p.length;i+=4){ let y=0.299*p[i]+0.587*p[i+1]+0.114*p[i+2]; y=Math.max(0,Math.min(255,(y-128)*1.4+128)); p[i]=p[i+1]=p[i+2]=y; }
+  g.putImageData(im,0,0);
+  cv.classList.remove('hidden'); $('#btnRotate').classList.remove('hidden');
+  return cv;
+}
+let tessLoading=null, ocrWorker=null;
+function loadTesseract(){
+  if(window.Tesseract) return Promise.resolve();
+  if(!tessLoading) tessLoading=new Promise((ok,no)=>{const s=document.createElement('script');
+    s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=ok;s.onerror=()=>{tessLoading=null;no(new Error('無法載入文字辨識元件，請檢查網路'))};document.head.appendChild(s)});
+  return tessLoading;
+}
+function setProg(p,msg){const b=$('#ocrProgress');b.classList.remove('hidden');b.firstElementChild.style.width=Math.round(p*100)+'%';b.lastElementChild.textContent=msg}
+const STAGE={'loading tesseract core':'載入辨識引擎','initializing tesseract':'初始化','loading language traineddata':'下載中文字庫（首次較久）','initializing api':'準備中','recognizing text':'辨識文字中'};
+async function runOcr(){
+  const cv=drawScan(); $('#ocrLines').innerHTML=''; $('#ocrTitle').classList.add('hidden');
+  try{
+    setProg(0,'載入辨識元件…'); await loadTesseract();
+    if(!ocrWorker) ocrWorker=await Tesseract.createWorker(['chi_tra','eng'],1,{logger:m=>{ if(m.status) setProg(m.progress||0,(STAGE[m.status]||m.status)+'… '+Math.round((m.progress||0)*100)+'%'); }});
+    const {data}=await ocrWorker.recognize(cv);
+    $('#ocrProgress').classList.add('hidden');
+    const lines=(data.lines&&data.lines.length?data.lines.map(l=>l.text):String(data.text||'').split('\n'));
+    const g=CardGuess.guessFields(lines);
+    if(!g.lines.length){ alertBox('沒有辨識到文字。請拍清楚一點、避免反光，或按「旋轉」試試看。'); return; }
+    renderOcrLines(g); fillGuess(g.fields);
+  }catch(e){ $('#ocrProgress').classList.add('hidden'); alertBox('辨識失敗：'+e.message); }
+}
+const MAP_FIELDS=[['','（不使用）'],['company','公司'],['name','中文姓名'],['ename','英文名'],['title','職稱'],['dept','部門'],['tel','公司電話'],['mobile','手機'],['email','Email'],['line','Line'],['addr','地址'],['abbr','英文縮稱'],['note','備註']];
+function renderOcrLines(g){
+  $('#ocrTitle').classList.remove('hidden');
+  $('#ocrLines').innerHTML=g.lines.map((l,i)=>`<div class="ocr-line ${l.field?'used':''}"><span class="txt">${esc(l.text)}</span>
+    <select data-i="${i}">${MAP_FIELDS.map(([k,v])=>`<option value="${k}" ${k===l.field?'selected':''}>${v}</option>`).join('')}</select></div>`).join('');
+  $('#ocrLines').querySelectorAll('select').forEach(s=>s.onchange=()=>{
+    const row=s.closest('.ocr-line'), txt=row.querySelector('.txt').textContent, k=s.value; row.classList.toggle('used',!!k);
+    if(!k) return;
+    const el=addForm.elements[k], val=cleanFor(k,txt);
+    if(k==='note'&&el.value) el.value+='\n'+val; else el.value=val;
+    checkDup();
+  });
+}
+function cleanFor(k,t){
+  t=t.replace(/^(tel|t|phone|電話|mobile|mob|m|cell|手機|行動|e-?mail|e|信箱|add|addr|address|地址|line(?:\s*id)?)\s*[:.]?\s*/i,'').trim();
+  if(k==='email') return t.replace(/\s/g,'').toLowerCase();
+  if(k==='name') return t.replace(/\s/g,'');
+  return t;
+}
+function fillGuess(f){ Object.entries(f).forEach(([k,v])=>{ const el=addForm.elements[k]; if(el&&!el.value) el.value=v; }); checkDup(); }
+
+/* ============ 帳號管理 ============ */
+let usersCache=[];
+async function refreshPending(){
+  try{ const r=await api('users'); usersCache=r.users; const n=usersCache.filter(u=>u.status==='pending').length;
+    const b=$('#pendingBadge'); b.textContent=n; b.classList.toggle('hidden',!n);
+  }catch(e){}
+}
+async function renderUsers(){
+  try{ await refreshPending(); }catch(e){}
+  $('#userBody').innerHTML=usersCache.length?usersCache.map(u=>`<tr><td>${esc(u.email)}</td><td>${esc(u.display)}</td>
+    <td class="hide-m">${esc([u.company,u.dept].filter(Boolean).join(' / '))}${u.phone?'<br><span class="muted">'+esc(u.phone)+'</span>':''}${u.reason?'<br><span class="muted">申請原因：'+esc(u.reason)+'</span>':''}</td>
+    <td>${ROLE_NAMES[u.role]||esc(u.role)}</td><td class="st-${esc(u.status)}">${STATUS_NAMES[u.status]||esc(u.status)}</td>
+    <td class="muted hide-m nw">${esc(fmtTime(u.applied_at))}</td><td class="muted hide-m nw">${esc(fmtTime(u.last_seen))}</td>
+    <td class="actions">${u.status==='pending'?`<button class="btn sm pri" data-approve="${esc(u.email)}">核准</button> <button class="btn sm danger" data-reject="${esc(u.email)}">拒絕</button> `:''}<button class="btn sm" data-ue="${esc(u.email)}">編輯</button>
+    ${u.email!==myEmail?` <button class="btn sm danger" data-ud="${esc(u.email)}">刪除</button>`:''}</td></tr>`).join('')
+    :'<tr><td colspan="8" class="muted" style="text-align:center;padding:30px">沒有帳號</td></tr>';
+}
+$('#userBody').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b||!isAdmin()) return;
+  if(b.dataset.approve) userDialog(b.dataset.approve,'approve');
+  if(b.dataset.reject) userDialog(b.dataset.reject,'reject');
+  if(b.dataset.ue) userDialog(b.dataset.ue,'edit');
+  if(b.dataset.ud){ const em=b.dataset.ud; confirmBox(`確定刪除帳號「${em}」？\n對方之後若再登入，會需要重新申請。`,()=>busy(null,async()=>{await api('users/'+encodeURIComponent(em),{method:'DELETE'});await renderUsers();toast('帳號已刪除')})); }
+});
+function userDialog(email,mode){
+  const u=usersCache.find(x=>x.email===email); if(!u) return;
+  const title={approve:'核准申請',reject:'拒絕申請',edit:'編輯帳號'}[mode];
+  const m=openModal(`<h2>${title}：${esc(u.email)}</h2><div class="body">
+    <div class="field"><label>姓名</label><input type="text" id="uDisp" value="${esc(u.display)}" maxlength="50"></div>
+    ${mode!=='reject'?`<div class="field"><label>角色</label><select id="uRole">${Object.entries(ROLE_NAMES).map(([k,v])=>`<option value="${k}" ${(mode==='approve'?'viewer':u.role)===k?'selected':''}>${v}</option>`).join('')}</select></div>`:''}
+    ${mode==='edit'?`<div class="field"><label>狀態</label><select id="uStatus">${Object.entries(STATUS_NAMES).map(([k,v])=>`<option value="${k}" ${u.status===k?'selected':''}>${v}</option>`).join('')}</select></div>`:''}
+    ${mode==='reject'?'<div class="field"><label>拒絕原因（會顯示給申請人）</label><input type="text" id="uNote" maxlength="300"></div>':''}
+    <div class="err" id="uErr"></div></div>
+    <div class="foot"><button class="btn" data-n>取消</button><button class="btn ${mode==='reject'?'danger':'pri'}" data-y>${mode==='approve'?'核准':mode==='reject'?'拒絕':'儲存'}</button></div>`,1);
+  m.querySelector('[data-n]').onclick=()=>m.remove();
+  m.querySelector('[data-y]').onclick=()=>busy(m.querySelector('[data-y]'),async()=>{
+    const body={display:m.querySelector('#uDisp').value};
+    if(mode==='approve'){ body.status='approved'; body.role=m.querySelector('#uRole').value; }
+    if(mode==='reject'){ body.status='rejected'; body.review_note=m.querySelector('#uNote').value; }
+    if(mode==='edit'){ body.role=m.querySelector('#uRole').value; body.status=m.querySelector('#uStatus').value; }
+    try{ await api('users/'+encodeURIComponent(email),{method:'PUT',body}); }
+    catch(e){ m.querySelector('#uErr').textContent=e.message; return; }
+    m.remove(); await renderUsers(); toast(mode==='approve'?'已核准':mode==='reject'?'已拒絕':'已儲存');
+    if(email===myEmail){ location.reload(); }
+  });
+}
+$('#btnAddUser').onclick=()=>{
+  const m=openModal(`<h2>直接加入帳號</h2><div class="body">
+    <p class="muted" style="margin-top:0">加入後對方用這個 Email 登入就能直接使用，不必再申請。</p>
+    <div class="field"><label>Email</label><input type="email" id="nuEmail"></div>
+    <div class="field"><label>姓名</label><input type="text" id="nuDisp" maxlength="50"></div>
+    <div class="field"><label>角色</label><select id="nuRole">${Object.entries(ROLE_NAMES).map(([k,v])=>`<option value="${k}" ${k==='editor'?'selected':''}>${v}</option>`).join('')}</select></div>
+    <div class="err" id="nuErr"></div></div>
+    <div class="foot"><button class="btn" data-n>取消</button><button class="btn pri" data-y>加入</button></div>`,1);
+  m.querySelector('[data-n]').onclick=()=>m.remove();
+  m.querySelector('[data-y]').onclick=()=>busy(m.querySelector('[data-y]'),async()=>{
+    try{ await api('users',{method:'POST',body:{email:m.querySelector('#nuEmail').value,display:m.querySelector('#nuDisp').value,role:m.querySelector('#nuRole').value}}); }
+    catch(e){ m.querySelector('#nuErr').textContent=e.message; return; }
+    m.remove(); await renderUsers(); toast('已加入');
+  });
+};
+
+/* ============ 匯入 / 匯出 / 備份 ============ */
+function download(name,text,type){const b=new Blob([text],{type});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+function csvCell(v){v=String(v??'');return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
+const stripMeta=list=>list.map(c=>{const o={};CSV_KEYS.forEach(k=>o[k]=c[k]||'');return o});
+function toCsv(list){
+  // 編號以 ="00001" 輸出，避免 Excel 吃掉前導零；匯入時會自動還原
+  const lines=[CSV_HEAD.map(csvCell).join(',')].concat(list.map(c=>CSV_KEYS.map(k=>k==='id'?csvCell(`="${c.id}"`):csvCell(c[k])).join(',')));
+  return '﻿'+lines.join('\r\n');
+}
+const sortById=l=>[...l].sort((a,b)=>String(a.id).localeCompare(String(b.id),'zh-Hant',{numeric:true}));
+const expCsv=()=>{ download(`名片資料_${today()}.csv`,toCsv(sortById(cards)),'text/csv;charset=utf-8'); toast('已匯出 CSV'); };
+$('#btnExpCsv').onclick=expCsv; $('#btnExpCsv2').onclick=expCsv;
+$('#btnExpJson').onclick=()=>{ download(`名片資料_${today()}.json`,JSON.stringify({version:2,exportedAt:new Date().toISOString(),cards:stripMeta(sortById(cards))},null,1),'application/json'); toast('已下載'); };
+
+const KIND_NAMES={daily:'每日自動',manual:'手動','pre-import':'匯入前','pre-restore':'還原前'};
+async function renderBackups(){
+  try{
+    const r=await api('backups');
+    $('#backupStat').textContent=r.backups.length?`共 ${r.backups.length} 份`:'尚無備份';
+    $('#backupBody').innerHTML=r.backups.map(b=>`<tr><td class="nw">${esc(fmtTime(b.created_at))}</td><td>${esc(KIND_NAMES[b.kind]||b.kind)}</td><td>${b.count}</td><td class="hide-m muted">${esc(b.created_by)}</td>
+      <td class="actions"><button class="btn sm" data-bj="${b.id}">JSON</button> <button class="btn sm" data-bc="${b.id}">CSV</button> <button class="btn sm danger" data-br="${b.id}" data-n="${b.count}" data-t="${esc(fmtTime(b.created_at))}">還原</button></td></tr>`).join('')
+      ||'<tr><td colspan="5" class="muted" style="text-align:center;padding:20px">尚無備份。系統會在今天第一次有人使用時自動建立。</td></tr>';
+  }catch(e){ alertBox(e.message); }
+}
+$('#backupBody').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  if(b.dataset.bj||b.dataset.bc) busy(b,async()=>{
+    const id=b.dataset.bj||b.dataset.bc, r=await api('backups/'+id), day=r.backup.day.replace(/-/g,'');
+    if(b.dataset.bj) download(`名片備份_${day}_${id}.json`,JSON.stringify({version:2,backup:r.backup,cards:r.cards},null,1),'application/json');
+    else download(`名片備份_${day}_${id}.csv`,toCsv(r.cards),'text/csv;charset=utf-8');
+  });
+  if(b.dataset.br) confirmBox(`將以 ${b.dataset.t} 的備份（${b.dataset.n} 筆）取代目前全部名片。\n還原前會自動先備份目前資料。`,()=>busy(null,async()=>{
+    const r=await api('backups/'+b.dataset.br+'/restore',{method:'POST',body:{}}); cardVersion=0; await loadCards(true); await renderBackups(); alertBox(`已還原 ${r.count} 筆名片。`);
+  }),'確定還原');
+});
+$('#btnBackupNow').onclick=e=>busy(e.target,async()=>{ const r=await api('backups',{method:'POST',body:{}}); await renderBackups(); toast(`已備份 ${r.count} 筆`); });
+
+function parseCsv(text){
+  const rows=[];let row=[],cell='',q=false;
+  for(let i=0;i<text.length;i++){const ch=text[i];
+    if(q){ if(ch==='"'){ if(text[i+1]==='"'){cell+='"';i++} else q=false } else cell+=ch; }
+    else if(ch==='"') q=true; else if(ch===','){row.push(cell);cell=''} else if(ch==='\n'||ch==='\r'){ if(ch==='\r'&&text[i+1]==='\n')i++; row.push(cell);rows.push(row);row=[];cell=''} else cell+=ch;
+  }
+  if(cell!==''||row.length){row.push(cell);rows.push(row)}
+  return rows;
+}
+function cardsFromCsv(text){
+  const rows=parseCsv(text.replace(/^﻿/,''));
+  if(rows.length<2) throw new Error('CSV 沒有資料');
+  const head=rows[0].map(h=>h.replace(/\s/g,''));
+  const idx=CSV_HEAD.map(h=>head.indexOf(h.replace(/\s/g,'')));
+  if(idx[0]<0) throw new Error('找不到「名片編號」欄位，請確認 CSV 格式。');
+  return rows.slice(1).map(r=>{const d={}; CSV_KEYS.forEach((k,i)=>d[k]=idx[i]>=0?(r[idx[i]]||'').trim():''); d.id=d.id.replace(/^="?|"$/g,''); return d;})
+    .filter(d=>d.id && CSV_KEYS.slice(1).some(k=>d[k]));
+}
+$('#fileImport').onchange=e=>{
+  const f=e.target.files[0]; if(!f) return; const rd=new FileReader();
+  rd.onload=()=>{
+    e.target.value='';
+    let list;
+    try{
+      const txt=String(rd.result);
+      if(/\.json$/i.test(f.name)||/^\s*[\[{]/.test(txt)){ const d=JSON.parse(txt); list=Array.isArray(d)?d:d.cards; if(!Array.isArray(list)) throw new Error('JSON 裡找不到 cards'); }
+      else list=cardsFromCsv(txt);
+    }catch(x){ alertBox('無法讀取檔案：'+x.message); return; }
+    list=stripMeta(list);
+    const exists=new Set(cards.map(c=>c.id)), upd=list.filter(c=>exists.has(c.id)).length;
+    confirmBox(`檔案中有 ${list.length} 筆名片：新增 ${list.length-upd} 筆、更新 ${upd} 筆。\n匯入前系統會先自動備份。`,()=>doImport(list,false),'確定匯入');
+  };
+  rd.readAsText(f,'utf-8');
+};
+function doImport(list,skipInvalid){
+  busy(null,async()=>{
+    try{
+      const r=await api('cards/import',{method:'POST',body:{cards:list,skipInvalid}});
+      cardVersion=0; await loadCards(true);
+      alertBox(`匯入完成：新增 ${r.added} 筆、更新 ${r.updated} 筆${r.skipped?`、略過有誤 ${r.skipped} 筆`:''}。`);
+    }catch(x){
+      if(x.data&&x.data.errors){ confirmBox(`有 ${x.data.errorCount} 筆資料有誤：\n${x.data.errors.slice(0,10).join('\n')}${x.data.errorCount>10?'\n…':''}\n\n要略過這些、只匯入正確的嗎？`,()=>doImport(list,true),'略過並匯入'); }
+      else throw x;
+    }
+  });
+}
+
+/* ============ 操作紀錄 ============ */
+async function renderAudit(){
+  try{
+    const r=await api('audit');
+    $('#auditBody').innerHTML=r.logs.map(l=>`<tr><td class="nw">${esc(fmtTime(l.at))}</td><td>${esc(l.email)}</td><td>${esc(ACTION_NAMES[l.action]||l.action)}</td><td>${esc(l.target)}</td></tr>`).join('')
+      ||'<tr><td colspan="4" class="muted" style="text-align:center;padding:20px">尚無紀錄</td></tr>';
+  }catch(e){ alertBox(e.message); }
+}
+$('#btnAuditReload').onclick=renderAudit;
+
+boot();
