@@ -62,6 +62,7 @@ async function call(email, path, method = 'GET', body, extra = {}) {
   ok((await identify(req(await sign(good, other.privateKey)), env)).status === 401, 'JWT：別人簽的憑證被拒');
   ok((await identify(req(null), env)).status === 401, 'JWT：沒帶憑證被拒');
   ok((await identify(new Request('https://x/', { headers: { 'X-Dev-Email': 'a@b.tw' } }), env)).status === 401, 'JWT：正式環境不接受 X-Dev-Email');
+  ok((await identify(req(await sign(good)), { ...env, ACCESS_TEAM_DOMAIN: env.ACCESS_TEAM_DOMAIN + '/cdn-cgi/access/certs' })).email === 'boss@corp.tw', 'JWT：ACCESS_TEAM_DOMAIN 直接貼 JWKS 網址也可以');
   ok((await identify(req(await sign(good)), {})).status === 503, 'JWT：未設定 ACCESS_* 回 503');
   globalThis.fetch = realFetch;
 }
