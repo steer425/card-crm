@@ -1,6 +1,6 @@
 # card-crm
 
-FutureMed Custom Relationship Management：名片客戶管理雲端版。目前版本：v1.11.0（畫面左上角，點版本號可看更新紀錄）。
+FutureMed Custom Relationship Management：名片客戶管理雲端版。目前版本：v1.12.0（畫面左上角，點版本號可看更新紀錄）。
 
 - 前端：`public/`（純 HTML + JS，無建置步驟）
 - 後端：Cloudflare Workers（`src/worker.js`：`/api/*` → `lib/api.js`，其餘由 `public/` 靜態資源提供），設定在 `wrangler.jsonc`
@@ -24,7 +24,7 @@ FutureMed Custom Relationship Management：名片客戶管理雲端版。目前�
 | AI 名片辨識 | Cloudflare Workers AI（`wrangler.jsonc` 的 `ai` 綁定，部署時自動生效，不需到後台設定）看圖直接擷取欄位；只用免費額度：每天上限 `AI_DAILY_NEURONS`（預設 8000，最高 9500，免費為 10000），用完或失敗自動改用瀏覽器 Tesseract；可設 `AI_OFF=1` 關閉、`AI_MODEL` 指定模型 |
 | 付費 AI 備援 | 免費額度用完時改用 Claude／OpenAI（Worker 祕密 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY`；未設定就不使用）。預設模型 `claude-haiku-5-5`、`gpt-4.1-mini`，可用 `ANTHROPIC_MODEL`、`OPENAI_MODEL` 指定；每日／每月花費上限與順序由管理者在「資料與備份」設定（預設 US$0.3／US$3，最高 US$20／US$200），用量記在 `ai_paid` 表 |
 | 標籤查公司 | 勾選標籤（可複選、全部或任一符合）列出符合的公司，點公司跳到公司查詢 |
-| 清單顯示 | 所有清單用 `public/listview.js`：欄寬可調並保存、每欄可排序、表格／卡片／逐筆檢視、每頁筆數、匯出 CSV／JSON／Excel／PDF。規則見 `rules.md` |
+| 清單顯示 | 所有清單用 `public/listview.js`：欄寬可調並保存、欄位可選擇顯示／隱藏、每欄可排序、表格／卡片／逐筆檢視、每頁筆數、匯出 CSV／JSON／Excel／PDF。規則見 `rules.md` |
 | 標籤管理 | 標籤新增／說明／改名（同名合併）／刪除；`tag_defs` 表存標籤定義與說明，名片上的標籤仍存在名片資料 |
 | 歷史資料 | 上傳 PDF（`public/vendor/pdfjs`，pdf.js 5.4.624，Apache-2.0）→ 瀏覽器內找出每張名片並切開存成暫存批次；上傳 CSV／.xlsx 對照後存檔，存檔前檢查重複並可合併（`POST /api/scan/items/:id/merge`） |
 | 縮圖與原始圖 | 名片圖自動裁切校正並另存未裁切原始圖（可檢視／下載）；每張圖另存約 480 像素縮圖，手機與慢速網路先載入縮圖 |

@@ -28,10 +28,17 @@ const ROLE_FIELDS = [
 const CSV_HEAD_TAGS = '標籤';
 const CSV_HEAD = ['名片編號','分類','中文公司/機構','英文縮稱','中文姓名','英文名','職稱','部門','公司電話','手機','Line','Email','地址','應用','合作項目','決策\n主管','專業\n人員','業務\n窗口','行政\n窗口','財務\n窗口','認識來源','建檔日期\nyyyymmdd','備註',CSV_HEAD_TAGS];
 const CSV_KEYS = ['id','cat','company','abbr','name','ename','title','dept','tel','mobile','line','email','addr','app','coop','r_dm','r_pro','r_sales','r_admin','r_fin','source','created','note','tags'];
+// 客戶名片清單的欄位：與名片資料欄位一致（同「名片資料管理」），另有名片縮圖、標籤、角色、最後修改。
+// hide:1＝預設不顯示，使用者可在清單的「欄位」勾選顯示（每台電腦各自保存）
 const LIST_COLS = [
-  {k:'id',label:'編號',nw:1},{k:'cat',label:'分類',nw:1},{k:'company',label:'公司/機構'},{k:'name',label:'姓名'},
-  {k:'title',label:'職稱',m:1},{k:'mobile',label:'手機',m:1,nw:1},{k:'tel',label:'公司電話',m:1,nw:1},{k:'email',label:'Email',m:1},
-  {k:'_roles',label:'角色',nosort:1,m:1,nw:1},{k:'tags',label:'標籤',m:1},{k:'created',label:'建檔日期',m:1,nw:1},{k:'_img',label:'圖片',nw:1}];
+  {k:'_thumb',label:'名片',nosort:1,noexp:1,w:96},
+  {k:'id',label:'名片編號',nw:1,lock:1},{k:'cat',label:'分類',nw:1},{k:'company',label:'中文公司/機構'},{k:'abbr',label:'英文縮稱',hide:1},
+  {k:'name',label:'中文姓名',nw:1},{k:'ename',label:'英文名',m:1},{k:'title',label:'職稱',m:1},{k:'dept',label:'部門',m:1},
+  {k:'tel',label:'公司電話',m:1,nw:1},{k:'mobile',label:'手機',m:1,nw:1},{k:'line',label:'Line',m:1,hide:1},{k:'email',label:'Email',m:1},
+  {k:'addr',label:'地址',m:1,hide:1},{k:'app',label:'應用',m:1,hide:1},{k:'coop',label:'合作項目',m:1,hide:1},
+  {k:'_roles',label:'角色',m:1,hide:1},{k:'source',label:'認識來源',m:1,hide:1},{k:'tags',label:'標籤',m:1},
+  {k:'created',label:'建檔日期',m:1,nw:1},{k:'note',label:'備註',m:1,hide:1},
+  {k:'_img',label:'圖片／照片',nw:1,m:1,hide:1},{k:'_v',label:'最後修改',m:1,nw:1,hide:1},{k:'_by',label:'修改人',m:1,hide:1}];
 const ROLE_NAMES = {admin:'管理員', editor:'編輯者', viewer:'檢視者'};
 const STATUS_NAMES = {pending:'待審核', approved:'已核准', rejected:'已拒絕', disabled:'已停用'};
 const ACTION_NAMES = {card_create:'新增名片',card_update:'修改名片',card_delete:'刪除名片',card_import:'匯入名片',
@@ -301,7 +308,10 @@ function filtered(){
 const hasImg=c=>!!(c.img_front||c.img_back), hasPhoto=c=>[c.photo1,c.photo2,c.photo3].some(Boolean);
 const rolesText=c=>ROLE_FIELDS.filter(r=>c[r.k]).map(r=>r.label).join('、');
 const cardCols=LIST_COLS.map(col=>({...col,
-  ...(col.k==='_roles'?{val:rolesText,html:rolesHtml,nosort:0}:col.k==='tags'?{html:c=>tagsHtml(c)}:col.k==='_img'?{val:c=>[hasImg(c)?'名片圖片':'',hasPhoto(c)?'個人照片':''].filter(Boolean).join('、'),
+  ...(col.k==='_thumb'?{html:c=>hasImg(c)?`<img class="cl-thumb" loading="lazy" src="${thumbUrl(c.img_front||c.img_back)}" alt="名片">`:'<span class="cl-noimg">無圖</span>'}
+  :col.k==='_v'?{val:c=>c._v?fmtTime(c._v):'',sort:c=>String(c._v||'')}
+  :col.k==='_by'?{val:c=>c._by?(usersCache.find(u=>u.email===c._by)?.display||c._by):''}
+  :col.k==='_roles'?{val:rolesText,html:c=>rolesHtml(c)}:col.k==='tags'?{html:c=>tagsHtml(c)}:col.k==='_img'?{val:c=>[hasImg(c)?'名片圖片':'',hasPhoto(c)?'個人照片':''].filter(Boolean).join('、'),
     html:c=>(hasImg(c)?'<span title="有名片圖片">📇</span>':'')+(hasPhoto(c)?'<span title="有個人照片">👤</span>':'')}:{})}));
 // 匯出：CSV、JSON 與「資料與備份」相同格式（可再匯入），Excel 為全部欄位
 const CARD_EXPORT_COLS=CSV_KEYS.map((k,i)=>({k,label:CSV_HEAD[i]==='標籤'?'標籤':CSV_HEAD[i],val:c=>ROLE_FIELDS.some(r=>r.k===k)?(c[k]?'V':''):c[k]}));

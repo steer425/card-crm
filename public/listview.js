@@ -6,7 +6,7 @@
    4. 可匯出 CSV、JSON、Excel（.xlsx）、PDF（開啟列印視窗，選「另存為 PDF」）
 
    用法：const lv=ListView(容器, {id, title, cols, ...}); lv.set(資料陣列, 是否回到第一頁);
-   cols：[{k, label, val(r)→排序與匯出用的文字, html(r)→畫面顯示, sort(r)→排序值(選填), w 預設寬度, m 手機隱藏, nw 不換行, nosort, noexp}]
+   cols：[{k, label, val(r)→排序與匯出用的文字, html(r)→畫面顯示, sort(r)→排序值(選填), w 預設寬度, m 手機隱藏, nw 不換行, nosort, noexp, hide 預設不顯示（可在「欄位」勾選顯示）, lock 一定顯示}]
    其他選項：sort:{k,dir}, pageSize, actions(r)→操作按鈕 html, onRow(r,e) 點一筆, rowClass(r), card(r,view)→自訂卡片內容 html（view 為 cards 或 one）,
             empty 沒資料時的文字, count:false 不顯示筆數, exportCols（CSV/JSON/Excel 要輸出的欄位，預設同 cols）,
             toCsv(rows)/toJson(rows) 自訂匯出內容（例如名片要能再匯入） */
@@ -18,22 +18,28 @@ const lvStr=v=>Array.isArray(v)?v.join(', '):String(v??'').trim();
 const lvStamp=()=>{ const d=new Date(), p=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}`; };
 
 function ListView(root,o){
-  const cols=o.cols, saved=lvLoad(o.id);
-  const st={sort:o.sort?o.sort.k:null,dir:o.sort?o.sort.dir||1:1,ps:o.pageSize??50,view:'table',w:{},...saved};
-  if(st.sort&&!cols.some(c=>c.k===st.sort&&!c.nosort)) st.sort=o.sort?o.sort.k:null;
+  const allCols=o.cols, saved=lvLoad(o.id);
+  const st={sort:o.sort?o.sort.k:null,dir:o.sort?o.sort.dir||1:1,ps:o.pageSize??50,view:'table',w:{},show:{},...saved};
+  // 顯示哪些欄位：使用者勾選的優先，否則依欄位預設（hide＝預設不顯示）
+  const shown=c=>c.lock||(st.show[c.k]!==undefined?!!st.show[c.k]:!c.hide);
+  let cols=allCols.filter(shown);
+  if(st.sort&&!allCols.some(c=>c.k===st.sort&&!c.nosort)) st.sort=o.sort?o.sort.k:null;
   if(!LV_SIZES.includes(+st.ps)) st.ps=50;
   let all=[], rows=[], page=1, one=0;
-  const save=()=>lvSave(o.id,{sort:st.sort,dir:st.dir,ps:st.ps,view:st.view,w:st.w});
+  const save=()=>lvSave(o.id,{sort:st.sort,dir:st.dir,ps:st.ps,view:st.view,w:st.w,show:st.show});
   const val=(c,r)=>lvStr(c.val?c.val(r):r[c.k]);
   const cellHtml=(c,r)=>c.html?c.html(r):esc(val(c,r));
   root.classList.add('lv');
   root.innerHTML=`<div class="lv-bar">
       ${o.count===false?'':'<span class="stat lv-count"></span>'}<span class="spacer"></span>
       <div class="lv-seg" role="group" aria-label="檢視方式"><button type="button" data-lv-view="table">表格</button><button type="button" data-lv-view="cards">卡片</button><button type="button" data-lv-view="one" title="單筆資料卡片式瀏覽">逐筆</button></div>
-      <label class="lv-sortsel">排序 <select data-lv-sort>${cols.filter(c=>!c.nosort).map(c=>`<option value="${esc(c.k)}|1">${esc(c.label)} ↑</option><option value="${esc(c.k)}|-1">${esc(c.label)} ↓</option>`).join('')}</select></label>
+      <label class="lv-sortsel">排序 <select data-lv-sort>${allCols.filter(c=>!c.nosort).map(c=>`<option value="${esc(c.k)}|1">${esc(c.label)} ↑</option><option value="${esc(c.k)}|-1">${esc(c.label)} ↓</option>`).join('')}</select></label>
       <label class="lv-ps">每頁 <select data-lv-ps>${LV_SIZES.map(n=>`<option value="${n}">${n||'全部'}</option>`).join('')}</select></label>
       <span class="lv-menu"><button type="button" class="btn sm" data-lv-exp>匯出 ▾</button><span class="lv-pop hidden">
         <button type="button" data-lv-fmt="csv">CSV</button><button type="button" data-lv-fmt="json">JSON</button><button type="button" data-lv-fmt="xlsx">Excel</button><button type="button" data-lv-fmt="pdf">PDF</button></span></span>
+      ${allCols.length>3?`<span class="lv-menu"><button type="button" class="btn sm" data-lv-colbtn>欄位 ▾</button><span class="lv-pop lv-cols hidden">
+        ${allCols.map(c=>`<label><input type="checkbox" data-lv-col="${esc(c.k)}" ${c.lock?'disabled':''}> ${esc(c.label)}</label>`).join('')}
+        <button type="button" data-lv-coldef>恢復預設欄位</button></span></span>`:''}
       <button type="button" class="btn sm lv-rw" data-lv-rw title="欄寬恢復成自動">重設欄寬</button>
     </div><div class="lv-body"></div>
     <div class="pager lv-pager"><button type="button" class="btn sm" data-lv-pg="first">⏮</button><button type="button" class="btn sm" data-lv-pg="prev">上一頁</button><span class="stat lv-info"></span><button type="button" class="btn sm" data-lv-pg="next">下一頁</button><button type="button" class="btn sm" data-lv-pg="last">⏭</button></div>`;
@@ -42,7 +48,7 @@ function ListView(root,o){
 
   function sortRows(){
     rows=[...all];
-    const c=cols.find(x=>x.k===st.sort); if(!c) return;
+    const c=allCols.find(x=>x.k===st.sort); if(!c) return;
     const key=r=>lvStr(c.sort?c.sort(r):val(c,r));
     rows.sort((a,b)=>{ const x=key(a), y=key(b); if(!x!==!y) return x?-1:1;   // 空白一律排最後
       return x.localeCompare(y,'zh-Hant',{numeric:true})*st.dir; });
@@ -115,14 +121,18 @@ function ListView(root,o){
       if(st.view==='one') one=a==='first'?0:a==='last'?rows.length-1:a==='prev'?one-1:one+1;
       else page=a==='first'?1:a==='last'?pages:a==='prev'?page-1:page+1;
       render(); if(st.view!=='one') root.scrollIntoView({block:'nearest'}); return; }
-    if(t.closest('[data-lv-exp]')){ q('.lv-pop').classList.toggle('hidden'); return; }
-    const f=t.closest('[data-lv-fmt]'); if(f){ q('.lv-pop').classList.add('hidden'); exportAs(f.dataset.lvFmt); return; }
+    if(t.closest('[data-lv-exp]')){ q('[data-lv-exp]+.lv-pop').classList.toggle('hidden'); return; }
+    if(t.closest('[data-lv-colbtn]')){ const p=q('.lv-cols'); allCols.forEach(c=>{ p.querySelector(`[data-lv-col="${CSS.escape(c.k)}"]`).checked=shown(c); }); p.classList.toggle('hidden'); return; }
+    if(t.closest('[data-lv-coldef]')){ st.show={}; cols=allCols.filter(shown); save(); q('.lv-cols').classList.add('hidden'); render(); return; }
+    if(t.closest('.lv-cols')) return;
+    const f=t.closest('[data-lv-fmt]'); if(f){ q('[data-lv-exp]+.lv-pop').classList.add('hidden'); exportAs(f.dataset.lvFmt); return; }
     if(t.closest('[data-lv-rw]')){ st.w={}; save(); render(); return; }
     if(!o.onRow||t.closest('button,a,input,select,textarea,label,.lv-bar,.lv-pager')) return;
     const r=t.closest('[data-lv-i]'); if(!r||(getSelection&&getSelection().toString())) return;
     const row=rows[+r.dataset.lvI]; if(row) o.onRow(row,e);
   });
-  document.addEventListener('click',e=>{ if(!e.target.closest('.lv-menu')||!root.contains(e.target)) { const p=q('.lv-pop'); if(p) p.classList.add('hidden'); } });
+  document.addEventListener('click',e=>{ const mm=e.target.closest('.lv-menu'); root.querySelectorAll('.lv-menu').forEach(m=>{ if(m!==mm) m.querySelector('.lv-pop').classList.add('hidden'); }); });
+  root.addEventListener('change',e=>{ const cb=e.target.closest('[data-lv-col]'); if(!cb) return; st.show[cb.dataset.lvCol]=cb.checked; cols=allCols.filter(shown); save(); render(); });
   q('[data-lv-sort]').addEventListener('change',e=>{ const [k,d]=e.target.value.split('|'); st.sort=k; st.dir=+d; save(); sortRows(); render(); });
   q('[data-lv-ps]').addEventListener('change',e=>{ const first=(page-1)*(+st.ps||rows.length); st.ps=+e.target.value; page=st.ps?Math.floor(first/st.ps)+1:1; save(); render(); });
 

@@ -406,3 +406,12 @@ table.lv-fixed td,table.lv-fixed th{overflow:hidden;text-overflow:ellipsis;word-
 .hs-imgs{display:flex;gap:12px;margin:12px 0 6px}.hs-imgs img{width:200px;border:1px solid var(--line);border-radius:4px}
 .hs-cardv dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;margin:0;font-size:13px}.hs-cardv dt{color:var(--muted)}.hs-cardv dd{margin:0}
 @media (max-width:760px){ .hs-pages{grid-template-columns:1fr} .hs-thumb{width:90px} .hs-imgs img{width:130px} }
+/* 清單欄位選擇 */
+.lv-cols{max-height:340px;overflow:auto;min-width:170px}
+.lv-cols label{display:flex;align-items:center;gap:6px;margin:0;padding:4px 10px;color:var(--text);font-size:13px;cursor:pointer;white-space:nowrap}
+.lv-cols label:hover{background:#f1f5fb}
+.lv-cols button{border-top:1px solid var(--line)!important;margin-top:4px;color:var(--pri)}
+/* 客戶名片清單縮圖 */
+.cl-thumb{width:80px;aspect-ratio:1.75;object-fit:cover;border:1px solid var(--line);border-radius:4px;display:block;background:#f1f3f6}
+.cl-noimg{display:inline-block;width:80px;text-align:center;font-size:11px;color:var(--muted);background:#f6f7f9;border-radius:4px;line-height:44px}
+@media (max-width:760px){ .cl-thumb,.cl-noimg{width:64px} .cl-noimg{line-height:36px} }
