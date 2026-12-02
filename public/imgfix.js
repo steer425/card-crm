@@ -45,13 +45,14 @@
     const push=i=>{ if(!mask[i]&&!bgm[i]){bgm[i]=1;st.push(i);} };
     for(let x=0;x<w;x++){push(x);push((h-1)*w+x);} for(let y=0;y<h;y++){push(y*w);push(y*w+w-1);}
     while(st.length){ const i=st.pop(), x=i%w, y=(i-x)/w; if(x>0)push(i-1); if(x<w-1)push(i+1); if(y>0)push(i-w); if(y<h-1)push(i+w); }
-    // 最大的前景連通區塊
+    // 最大的前景連通區塊。碰到畫面邊緣的（桌緣、鍵盤、手指等）不算名片，名片要完整在畫面內才裁切
     const lab=new Int32Array(N); let bestLab=0,bestN=0,cur=0;
-    for(let i=0;i<N;i++){ if(bgm[i]||lab[i]) continue; cur++; let n=0; st.push(i); lab[i]=cur;
+    for(let i=0;i<N;i++){ if(bgm[i]||lab[i]) continue; cur++; let n=0, edge=false; st.push(i); lab[i]=cur;
       while(st.length){ const j=st.pop(); n++; const x=j%w, y=(j-x)/w;
+        if(x===0||y===0||x===w-1||y===h-1) edge=true;
         for(const k of [x>0?j-1:-1,x<w-1?j+1:-1,y>0?j-w:-1,y<h-1?j+w:-1]) if(k>=0&&!bgm[k]&&!lab[k]){lab[k]=cur;st.push(k);} }
-      if(n>bestN){bestN=n;bestLab=cur;} }
-    if(!bestLab || bestN<N*0.12 || bestN>N*0.97) return null;   // 太小（沒找到）或幾乎整張（已經裁好）
+      if(!edge&&n>bestN){bestN=n;bestLab=cur;} }
+    if(!bestLab || bestN<N*0.04 || bestN>N*0.97) return null;   // 太小（沒找到）或幾乎整張（已經裁好）   // 太小（沒找到）或幾乎整張（已經裁好）
     // 每一列最左、最右的點 → 試 -45°~45° 找面積最小的外接矩形
     const pts=[];
     for(let y=0;y<h;y++){ let l=-1,r=-1; for(let x=0;x<w;x++) if(lab[y*w+x]===bestLab){ if(l<0)l=x; r=x; } if(l>=0){pts.push([l,y],[r+1,y],[l,y+1],[r+1,y+1]);} }

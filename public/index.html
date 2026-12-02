@@ -146,15 +146,7 @@
         <div id="scanNoBatch" class="notice">請先按「開始新批次」，系統會給這一批名片一個批號（例如 20261202-01），之後可依批號逐筆檢查與存檔。</div>
         <div id="scanWork" class="hidden">
           <div class="scan-prompt" id="scanPrompt"></div>
-          <div class="toolbar">
-            <button class="btn pri" id="scCam">開啟相機</button>
-            <button class="btn hidden" id="scCamOff">關閉相機</button>
-            <span class="spacer"></span>
-            <label class="chk"><input type="checkbox" id="scanHasBack" checked> 多檔匯入時兩兩配對正反面</label>
-            <label class="btn" for="scMulti" style="margin:0" title="一次選取多個掃描檔，依檔名排序後自動配對正反面">一次匯入多個檔案</label>
-            <input type="file" id="scMulti" accept="image/*" multiple class="hidden">
-          </div>
-          <div class="cam-box hidden" id="scCamBox"><video id="scVideo" playsinline muted></video><div class="cam-guide"><span>請把名片放在框內（橫放）</span></div></div>
+          <div class="cam-box hidden" id="scCamBox"><video id="scVideo" playsinline muted autoplay></video><canvas id="scPreview"></canvas><div class="cam-guide"><span>請把名片放在框內，盡量貼近框線</span></div><button type="button" class="btn sm cam-off" id="scCamOff">✕ 關閉相機</button></div>
           <div class="side-grid">
             <div class="side-col" data-side="front">
               <div class="side-title">請放上名片，拍攝或選擇【正面】</div>

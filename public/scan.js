@@ -222,59 +222,43 @@ $('#btnNewBatch').onclick=e=>busy(e.target,async()=>{
 });
 $('#btnGoReview').onclick=()=>{ if(scBatch) lsSet(LAST_BATCH_KEY,scBatch); switchTab('review/'+scBatch); };
 
-/* ---- 相機（橫式畫面，拍下的範圍就是畫面上看到的範圍） ---- */
+/* ---- 相機：自己把影像畫成橫式預覽（不依賴瀏覽器的 object-fit，iPhone 直拿也一樣），拍下的範圍＝預覽範圍 ---- */
 const CAM_RATIO=16/9;
+let scRaf=0;
+function camCrop(v){
+  const vw=v.videoWidth, vh=v.videoHeight; let sx=0,sy=0,sw=vw,sh=vh;
+  if(vw/vh>CAM_RATIO){ sw=Math.round(vh*CAM_RATIO); sx=Math.round((vw-sw)/2); } else { sh=Math.round(vw/CAM_RATIO); sy=Math.round((vh-sh)/2); }
+  return {sx,sy,sw,sh};
+}
+function camLoop(){
+  const v=$('#scVideo'), c=$('#scPreview');
+  if(!scStream) return;
+  if(v.videoWidth&&v.videoHeight){
+    const box=$('#scCamBox'), dpr=Math.min(2,window.devicePixelRatio||1), W=Math.round(box.clientWidth*dpr), H=Math.round(W/CAM_RATIO);
+    if(c.width!==W||c.height!==H){ c.width=W; c.height=H; }
+    const r=camCrop(v); c.getContext('2d').drawImage(v,r.sx,r.sy,r.sw,r.sh,0,0,W,H);
+  }
+  scRaf=requestAnimationFrame(camLoop);
+}
 async function scStartCam(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ alertBox('這個瀏覽器無法開啟相機，請改用「選擇圖片檔」（手機選檔時也可以直接拍照）。'); return; }
   try{
-    scStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},aspectRatio:{ideal:CAM_RATIO}},audio:false});
+    scStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}},audio:false});
     const v=$('#scVideo'); v.srcObject=scStream; await v.play();
-    $('#scCamBox').classList.remove('hidden'); $('#scCamOff').classList.remove('hidden'); $('#scCam').classList.add('hidden');
-    scanRender();
-  }catch(e){ alertBox('無法開啟相機：'+(e.name==='NotAllowedError'?'請允許瀏覽器使用相機':e.message)+'\n也可以改用「選擇圖片檔」。'); }
+    $('#scCamBox').classList.remove('hidden');
+    cancelAnimationFrame(scRaf); camLoop();
+    scanRender(); $('#scCamBox').scrollIntoView({behavior:'smooth',block:'center'});
+  }catch(e){ scStream=null; alertBox('無法開啟相機：'+(e.name==='NotAllowedError'?'請允許瀏覽器使用相機':e.message)+'\n也可以改用「選擇圖片檔」。'); }
 }
 function grabFrame(){
-  const v=$('#scVideo'), vw=v.videoWidth, vh=v.videoHeight;
-  let sx=0,sy=0,sw=vw,sh=vh;                      // 只取畫面上看得到的橫式範圍（直拿手機時裁掉上下）
-  if(vw/vh>CAM_RATIO){ sw=Math.round(vh*CAM_RATIO); sx=(vw-sw)/2; } else { sh=Math.round(vw/CAM_RATIO); sy=(vh-sh)/2; }
-  const c=document.createElement('canvas'); c.width=sw; c.height=sh; c.getContext('2d').drawImage(v,sx,sy,sw,sh,0,0,sw,sh); return c;
+  const v=$('#scVideo'), r=camCrop(v), c=document.createElement('canvas'); c.width=r.sw; c.height=r.sh;
+  c.getContext('2d').drawImage(v,r.sx,r.sy,r.sw,r.sh,0,0,r.sw,r.sh); return c;
 }
-function scStopCam(){ if(scStream){scStream.getTracks().forEach(t=>t.stop());scStream=null;}
-  $('#scCamBox').classList.add('hidden'); $('#scCamOff').classList.add('hidden'); $('#scCam').classList.remove('hidden');
-  if(curTab==='scan') scanRender(); }
-$('#scCam').onclick=scStartCam;
+function scStopCam(){ cancelAnimationFrame(scRaf); if(scStream){scStream.getTracks().forEach(t=>t.stop());scStream=null;}
+  $('#scCamBox').classList.add('hidden'); if(curTab==='scan') scanRender(); }
 $('#scCamOff').onclick=scStopCam;
 
-// 一次匯入多個檔案：依檔名排序；勾選「兩兩配對」時每兩個檔案為一張（正、反）。同樣會自動校正。
-$('#scMulti').onchange=e=>{
-  const files=[...e.target.files].sort((a,b)=>a.name.localeCompare(b.name,'zh-Hant',{numeric:true})); e.target.value='';
-  if(!files.length) return;
-  if(!scBatch){ alertBox('請先開始新批次'); return; }
-  if(scEdit){ alertBox('請先儲存或取消目前的編輯。'); return; }
-  const hasBack=$('#scanHasBack').checked, n=hasBack?Math.ceil(files.length/2):files.length;
-  const pairs=[]; for(let i=0;i<files.length;i+=hasBack?2:1) pairs.push([files[i],hasBack?files[i+1]:null]);
-  const preview=pairs.slice(0,4).map((p,i)=>`第 ${i+1} 張：${p[0].name}${p[1]?' ＋ '+p[1].name:''}`).join('\n');
-  confirmBox(`共 ${files.length} 個檔案，將建立 ${n} 張名片（依檔名排序${hasBack?'，每兩個檔案為正面、背面':''}）：\n${preview}${pairs.length>4?'\n…':''}${hasBack&&files.length%2?'\n\n注意：檔案數是單數，最後一張沒有背面。':''}`,()=>multiUpload(pairs),'開始上傳');
-};
 async function fixAndCompress(file){ const img=await loadImageFile(file); return compressImage(ImgFix.autoCorrect(img).canvas,...CARD_IMG); }
-async function multiUpload(pairs){
-  if(scBusy) return; scBusy=true;
-  let done=0;
-  try{
-    for(const [f,b] of pairs){
-      setUpProg(done/pairs.length,`校正並上傳第 ${done+1} / ${pairs.length} 張…`);
-      const fb=await fixAndCompress(f), fid=await uploadImage(fb);
-      let bb=null, bid='';
-      if(b){ bb=await fixAndCompress(b); bid=await uploadImage(bb); }
-      const r=await api('scan/batches/'+encodeURIComponent(scBatch)+'/items',{method:'POST',body:{front:fid,back:bid}});
-      thumbInfo[r.item.id]={item:r.item,state:'wait'}; addThumb(r.item); enqueueOcr(r.item,{front:fb,back:bb});
-      done++;
-    }
-    scanCount($('#scanThumbs').children.length);
-    scanRender(`已匯入 ${done} 張名片，背景辨識中`); beep();
-  }catch(e){ alertBox(`上傳到第 ${done+1} 張時失敗：${e.message}\n前 ${done} 張已保存。`); }
-  finally{ scBusy=false; setUpProg(null); }
-}
 
 /* ============ 暫存修改 ============ */
 let rvBatch='', rvItems=[], rvCur=null, rvDirty=false;
