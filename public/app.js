@@ -110,7 +110,11 @@ function sessionExpired(){
 }
 async function logout(){
   try{ await api('logout',{method:'POST',body:{},noExpire:1}); }catch(e){}
-  if(via==='access') location.href='/cdn-cgi/access/logout'; else location.reload();
+  // Access 還開著才需要到 Access 登出頁；已關閉時那個網址是 404，直接回到登入畫面
+  if(via==='access'){
+    try{ const r=await fetch('/cdn-cgi/access/logout',{method:'HEAD',redirect:'manual',cache:'no-store'}); if(r.status!==404){ location.href='/cdn-cgi/access/logout'; return; } }catch(e){}
+  }
+  location.replace('/');
 }
 
 /* ---------- 帳號密碼登入／申請帳號 ---------- */

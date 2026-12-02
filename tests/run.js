@@ -267,7 +267,8 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
   ok((await pc('me', 'GET', undefined, ck2)).status === 401, '改密碼後其他裝置被登出');
   ok((await pc('login', 'POST', { username: RU, password: PW })).status === 401, '舊密碼不能再用');
   // 登出
-  ok((await pc('logout', 'POST', {}, ck)).status === 200, '登出');
+  r = await pc('logout', 'POST', {}, ck);
+  ok(r.status === 200 && /CF_Authorization=;[^,]*Max-Age=0/.test(r.setCookie), '登出（同時清掉 Access 舊憑證）');
   ok((await pc('me', 'GET', undefined, ck)).status === 401, '登出後 Cookie 失效');
   // 鎖定
   for (let i = 0; i < 5; i++) await pc('login', 'POST', { username: RU, password: 'Bad' + i + 'xxxxx' });
