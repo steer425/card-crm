@@ -36,7 +36,7 @@ const ROLE_NAMES = {admin:'管理員', editor:'編輯者', viewer:'檢視者'};
 const STATUS_NAMES = {pending:'待審核', approved:'已核准', rejected:'已拒絕', disabled:'已停用'};
 const ACTION_NAMES = {card_create:'新增名片',card_update:'修改名片',card_delete:'刪除名片',card_import:'匯入名片',
   user_apply:'申請帳號',user_approve:'核准帳號',user_reject:'拒絕申請',user_disable:'停用帳號',user_reset:'改回待審',user_update:'修改帳號',
-  user_delete:'刪除帳號',user_add:'加入帳號',user_bootstrap_admin:'初始管理員',backup_create:'手動備份',backup_download:'下載備份',backup_restore:'還原備份',db_wipe:'清空資料庫',
+  user_delete:'刪除帳號',user_add:'加入帳號',user_bootstrap_admin:'初始管理員',backup_create:'手動備份',backup_download:'下載備份',backup_restore:'還原備份',db_wipe:'清空資料庫',ai_settings:'AI 設定',
   card_image:'更換名片圖片/照片',card_tags:'批次標籤',tag_rename:'標籤改名/刪除',scan_batch_create:'建立掃描批號',scan_item_discard:'捨棄暫存名片',
   login:'登入',login_fail:'登入失敗',password_change:'設定/修改密碼',password_reset:'重設密碼',scan_batch_rename:'修改批號'};
 
@@ -627,7 +627,7 @@ async function renderBackups(){
     $('#backupStat').textContent=r.backups.length?`共 ${r.backups.length} 份`:'尚無備份';
     api('images/stats').then(s=>{ $('#imgStat').textContent=`目前圖片 ${s.count} 張（其中原始圖 ${s.originals} 張），約 ${(s.bytes/1048576).toFixed(1)} MB（免費額度每個資料庫 500 MB）。`;
       $('#thumbBar').classList.toggle('hidden',!s.noThumb); $('#btnThumbs').textContent=`為舊圖片產生縮圖（${s.noThumb} 張）`; }).catch(()=>{});
-    api('ai/status').then(a=>{ $('#aiStat').textContent=a.enabled?`AI 名片辨識（只用免費額度）：今天已用 ${a.neurons} / ${a.limit}（約 ${a.calls} 次），用完會自動改用本機辨識，台灣時間每天早上 8 點重置。`:'AI 名片辨識未啟用，使用瀏覽器本機辨識。'; }).catch(()=>{});
+    api('ai/status').then(renderAi).catch(()=>{});
     $('#backupBody').innerHTML=r.backups.map(b=>`<tr><td class="nw">${esc(fmtTime(b.created_at))}</td><td>${esc(KIND_NAMES[b.kind]||b.kind)}</td><td>${b.count}</td><td class="hide-m muted">${esc(b.created_by)}</td>
       <td class="actions"><button class="btn sm" data-bj="${b.id}">JSON</button> <button class="btn sm" data-bc="${b.id}">CSV</button> <button class="btn sm danger" data-br="${b.id}" data-n="${b.count}" data-t="${esc(fmtTime(b.created_at))}">還原</button></td></tr>`).join('')
       ||'<tr><td colspan="5" class="muted" style="text-align:center;padding:20px">尚無備份。系統會在今天第一次有人使用時自動建立。</td></tr>';
@@ -644,6 +644,34 @@ $('#backupBody').addEventListener('click',e=>{
     const r=await api('backups/'+b.dataset.br+'/restore',{method:'POST',body:{}}); cardVersion=0; await loadCards(true); await renderBackups(); alertBox(`已還原 ${r.count} 筆名片。`);
   }),'確定還原');
 });
+/* AI 名片辨識：免費（Cloudflare）→ 付費 API（Claude／OpenAI，有金鑰才用，有花費上限）→ 本機辨識 */
+const usd=n=>'US$'+Number(n||0).toFixed(n>=1?2:4);
+function renderAi(a){
+  const p=a.paid, any=p.providers.some(x=>x.configured);
+  $('#aiBox').innerHTML=`<ol class="ai-steps">
+    <li><b>Cloudflare AI（免費）</b>：${a.enabled?`今天已用 ${a.neurons} / ${a.limit}（約 ${a.calls} 次）。只用免費額度，用完自動換下一個；台灣時間每天早上 8 點重置。`:'未啟用。'}</li>
+    <li><b>付費 AI（選用）</b>：${any?`今天花費 ${usd(p.spent_today)}／上限 ${usd(p.daily_usd)}，本月 ${usd(p.spent_month)}／上限 ${usd(p.monthly_usd)}（${p.calls_month} 次）。${p.enabled?'':'<b>目前已暫停使用。</b>'}`:'尚未設定金鑰，不會使用、不會產生費用。'}
+      <ul>${p.providers.map(x=>`<li>${esc(x.name)}：${x.configured?`✓ 已設定（模型 ${esc(x.model)}）`:'未設定'}</li>`).join('')}</ul></li>
+    <li><b>瀏覽器本機辨識</b>：上面都不能用時自動使用（免費）。</li></ol>
+    <form id="aiPaidForm" class="ai-form">
+      <label><input type="checkbox" name="enabled" ${p.enabled?'checked':''}> 免費額度用完時使用付費 AI</label>
+      <label>優先順序 <select name="order">${[['claude','openai'],['openai','claude']].map(o=>`<option value="${o.join(',')}" ${o.join(',')===p.order.join(',')?'selected':''}>${o.map(k=>k==='claude'?'Claude':'OpenAI').join(' → ')}</option>`).join('')}</select></label>
+      <label>每日上限 US$ <input name="daily_usd" type="number" min="0" max="20" step="0.05" value="${p.daily_usd}"></label>
+      <label>每月上限 US$ <input name="monthly_usd" type="number" min="0" max="200" step="0.5" value="${p.monthly_usd}"></label>
+      <button class="btn pri" type="submit">儲存設定</button><span class="stat" data-st></span>
+    </form>
+    <details class="ai-help"><summary>如何設定 Claude／OpenAI 金鑰</summary>
+      <p>金鑰不會存在系統資料庫，只放在 Cloudflare 後台（加密保存），網頁上看不到。</p>
+      <ol><li>取得金鑰：Claude 到 <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>「API Keys」→「Create Key」；OpenAI 到 <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com/api-keys</a>「Create new secret key」。兩家都要先在帳單頁面儲值（例如 US$5）才能使用；也建議在那邊設定花費上限。</li>
+      <li>登入 <a href="https://dash.cloudflare.com" target="_blank" rel="noopener">dash.cloudflare.com</a> →「Workers &amp; Pages」→ 點 <b>fm-card-crm</b> →「Settings（設定）」→「Variables and Secrets（變數和密碼）」→「+ Add」。</li>
+      <li>Type 選 <b>Secret</b>，Variable name 填 <code>ANTHROPIC_API_KEY</code>（Claude）或 <code>OPENAI_API_KEY</code>（OpenAI），Value 貼上金鑰 →「Deploy」。</li>
+      <li>回到這頁重新整理，上面會顯示「✓ 已設定」。不想用時，在 Cloudflare 刪掉那個 Secret，或取消上面的勾選。</li></ol></details>`;
+  const f=$('#aiPaidForm');
+  if(!isAdmin()){ f.querySelectorAll('input,select,button').forEach(x=>x.disabled=true); return; }
+  f.onsubmit=e=>{ e.preventDefault(); busy(f.querySelector('[type=submit]'),async()=>{
+    const r=await api('ai/settings',{method:'PUT',body:{enabled:f.enabled.checked,order:f.order.value.split(','),daily_usd:+f.daily_usd.value,monthly_usd:+f.monthly_usd.value}});
+    renderAi(r); toast('已儲存 AI 設定'); }); };
+}
 /* 舊圖片補縮圖：在瀏覽器把原圖縮小後上傳（伺服器無法縮圖） */
 $('#btnThumbs').onclick=e=>busy(e.target,async()=>{
   const bad=new Set(); let done=0;

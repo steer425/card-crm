@@ -315,3 +315,7 @@ table.tm td{padding:5px 4px;border-bottom:1px solid var(--line)}
 @media (max-width:360px){.ph-sides{grid-template-columns:1fr}}
 .lb-note{margin-top:6px;font-size:12px}
 .ai-tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:8px;background:#eef4ff;color:var(--pri);margin-left:6px;font-weight:normal}
+/* AI 設定 */
+.ai-box{font-size:13px}.ai-steps{margin:4px 0 10px;padding-left:20px}.ai-steps li{margin:4px 0}.ai-steps ul{margin:2px 0;padding-left:18px}
+.ai-form{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:8px 0}.ai-form input[type=number]{width:90px}.ai-form select{width:auto}
+.ai-help{margin-top:8px}.ai-help summary{cursor:pointer;color:var(--pri)}.ai-help li{margin:4px 0}

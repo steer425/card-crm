@@ -70,7 +70,7 @@ async function ocrItem(item,blobs={}){
   const ai=await aiRead('ai/images',{method:'POST',body:{front:item.front||'',back:item.back||''}});
   let guess, ocr;
   if(ai&&(Object.keys(ai.fields||{}).length||(ai.lines.front||[]).length)){
-    guess=ai.fields; ocr={front:ai.lines.front||[],back:ai.lines.back||[],fields:ai.fields,src:'ai',model:ai.model,at:Date.now()};
+    guess=ai.fields; ocr={front:ai.lines.front||[],back:ai.lines.back||[],fields:ai.fields,src:'ai',provider:ai.provider||'',model:ai.model,at:Date.now()};
   }else{
     const front=item.front?await ocrSide(blobs.front||item.front):[];
     const back=item.back?await ocrSide(blobs.back||item.back):[];
@@ -461,7 +461,7 @@ function rvOpen(id){
     ${saved?`<div class="ok-box">這張已存成客戶名片。<a href="#" data-open="${esc(it.card_id)}">開啟客戶名片 ${esc(it.card_id)}</a></div>`:`
     ${lines.length?`<div class="rv-modes"><button type="button" class="btn sm ${rvMode==='map'?'pri':''}" data-mode="map">欄位辨識</button><button type="button" class="btn sm ${rvMode==='full'?'pri':''}" data-mode="full">全文字</button>
       <span class="muted">${rvMode==='map'?'每一行選擇要放到哪個欄位；辨識錯的字可以直接在框裡修改':'左邊是辨識到的全部文字，可直接修改，再複製到右邊欄位'}</span>
-      <span class="spacer"></span>${it.ocr&&it.ocr.src==='ai'?'<span class="ai-tag" title="由 AI 看圖辨識欄位">AI 辨識</span>':it.ocr?'<span class="ai-tag" title="瀏覽器本機文字辨識">本機辨識</span>':''}<button type="button" class="btn sm" data-ocr>重新辨識</button></div>`
+      <span class="spacer"></span>${it.ocr&&it.ocr.src==='ai'?`<span class="ai-tag" title="由 AI 看圖辨識欄位（${esc(it.ocr.model||'')}）">AI 辨識${({claude:'（Claude）',openai:'（OpenAI）'})[it.ocr.provider]||''}</span>`:it.ocr?'<span class="ai-tag" title="瀏覽器本機文字辨識">本機辨識</span>':''}<button type="button" class="btn sm" data-ocr>重新辨識</button></div>`
       :`<p class="muted">${it.ocr?'沒有辨識到文字，請直接在下方輸入。':'尚未辨識。'} <button class="btn sm" data-ocr>${it.ocr?'重新辨識':'立即辨識'}</button></p>`}
     <div class="${lines.length&&rvMode==='full'?'rv-split':''}">
     ${!lines.length?'':rvMode==='map'?`<div class="rv-lines">${lines.map((l,i)=>`${i===0||l.side!==lines[i-1].side?`<div class="ft-side">${l.side==='front'?'正面':'背面'}</div>`:''}<div class="ocr-line ${l.f?'used':''}"><input type="text" class="ln-in" data-side="${l.side}" data-i="${l.i}" value="${esc(l.t)}" title="可直接修改辨識錯的字">

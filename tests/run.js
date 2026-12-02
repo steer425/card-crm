@@ -419,16 +419,20 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
 // ---- AI 免費額度保護（單元測試）----
 {
   const { aiReadCard, mockAi, parseAiJson, normalizeAi, aiLimit } = await import('../lib/ai.js');
+  const { DatabaseSync } = await import('node:sqlite');
+  const AI = await import('../lib/ai.js');
+  // 記憶體 SQLite 模擬 D1；row 取得今天的免費用量
   const fakeDb = () => {
-    const row = { calls: 0, neurons: 0, fails: 0 };
-    return { row, prepare(sql) { let args = []; return {
+    const raw = new DatabaseSync(':memory:');
+    for (const sql of [AI.AI_USAGE_SCHEMA, AI.AI_PAID_SCHEMA, AI.SETTINGS_SCHEMA]) raw.exec(sql);
+    const db = { raw, prepare(sql) { let args = []; const st = raw.prepare(sql); return {
       bind(...a) { args = a; return this; },
-      async first() { return /FROM ai_usage/.test(sql) ? (row.calls || row.neurons ? { ...row } : null) : null; },
-      async run() {
-        if (/MAX\(neurons/.test(sql)) row.neurons = Math.max(row.neurons, args[1]);
-        else if (/INSERT INTO ai_usage/.test(sql)) { row.calls++; row.neurons += args[1]; row.fails += args[2]; }
-        return { meta: { changes: 1 } };
-      } }; } };
+      async first() { const r = st.get(...args); return r ? { ...r } : null; },
+      async all() { return { results: st.all(...args).map(r => ({ ...r })) }; },
+      async run() { const r = st.run(...args); return { meta: { changes: r.changes } }; } }; } };
+    Object.defineProperty(db, 'row', { get() { return raw.prepare('SELECT calls, neurons, fails FROM ai_usage WHERE day = ?').get(AI.aiDay()) || { calls: 0, neurons: 0, fails: 0 }; } });
+    db.setUsage = (calls, neurons) => raw.prepare('INSERT OR REPLACE INTO ai_usage (day, calls, neurons) VALUES (?,?,?)').run(AI.aiDay(), calls, neurons);
+    return db;
   };
   ok(aiLimit({}) === 8000 && aiLimit({ AI_DAILY_NEURONS: '50000' }) === 9500, 'AI 額度：預設 8000，設定再高也不超過 9500（免費 10,000 以內）');
   ok(parseAiJson({ response: '說明\n```json\n{"name":"甲"}\n```' }).name === '甲' && parseAiJson({ response: { name: '乙' } }).name === '乙' && parseAiJson({ response: 'no json' }) === null, 'AI：解析各種回應格式');
@@ -437,7 +441,7 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
   let db = fakeDb();
   ok((await aiReadCard(db, {}, bytes).catch(e => e)).code === 'off', 'AI：沒有綁定時回報未啟用（改用本機）');
   ok((await aiReadCard(db, { AI: mockAi('1'), AI_OFF: '1' }, bytes).catch(e => e)).code === 'off', 'AI：可用 AI_OFF 關閉');
-  db.row.calls = 1; db.row.neurons = 7900;
+  db.setUsage(1, 7900);
   let called = false;
   const spy = { async run() { called = true; return { response: '{}' }; } };
   ok((await aiReadCard(db, { AI: spy }, bytes).catch(e => e)).code === 'quota' && !called, 'AI：快到每日上限就不再呼叫（不會產生費用）');
@@ -449,6 +453,101 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
   db = fakeDb();
   const ok1 = await aiReadCard(db, { AI: mockAi('1') }, bytes);
   ok(ok1.fields.company && db.row.neurons > 0 && db.row.neurons < 200, `AI：每次約 ${db.row.neurons} neurons`);
+}
+
+// ---- 付費 AI 備援與花費上限（單元測試，記憶體 SQLite）----
+{
+  const { DatabaseSync } = await import('node:sqlite');
+  const ai = await import('../lib/ai.js');
+  const d1 = () => {
+    const raw = new DatabaseSync(':memory:');
+    for (const sql of [ai.AI_USAGE_SCHEMA, ai.AI_PAID_SCHEMA, ai.SETTINGS_SCHEMA]) raw.exec(sql);
+    return { raw, prepare(sql) { let args = []; const st = raw.prepare(sql); return {
+      bind(...a) { args = a; return this; },
+      async first() { const r = st.get(...args); return r ? { ...r } : null; },
+      async all() { return { results: st.all(...args).map(r => ({ ...r })) }; },
+      async run() { const r = st.run(...args); return { meta: { changes: r.changes } }; } }; } };
+  };
+  const bytes = new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]);
+  const DEV = { DEV_MODE: 'true' };
+  const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+  let db = d1();
+  let r = await ai.aiReadCard(db, { ...DEV, AI: ai.mockAi('1'), ANTHROPIC_API_KEY: 'mock' }, bytes);
+  ok(r.provider === 'cloudflare' && (await ai.paidStatus(db, { ANTHROPIC_API_KEY: 'mock' })).calls_today === 0, '付費 AI：免費可用時不用付費');
+  r = await ai.aiReadCard(db, { ...DEV, AI: ai.mockAi('quota'), ANTHROPIC_API_KEY: 'mock', OPENAI_API_KEY: 'mock' }, bytes);
+  ok(r.provider === 'claude' && r.model === 'claude-haiku-5-5' && r.fields.name === '陳大文' && r.fields.email === 'chen@paid.tw', '付費 AI：免費用完改用 Claude（預設 claude-haiku-5-5）');
+  let st = await ai.paidStatus(db, { ANTHROPIC_API_KEY: 'mock' });
+  ok(st.calls_today === 1 && st.spent_today > 0 && st.spent_today < 0.01, `付費 AI：記錄花費 US$${st.spent_today}`);
+  db = d1();
+  ok((await ai.aiReadCard(db, { ...DEV, AI: ai.mockAi('quota') }, bytes).catch(e => e)).code === 'quota', '付費 AI：沒有金鑰就不用（改用本機辨識）');
+  r = await ai.aiReadCard(db, { ...DEV, ANTHROPIC_API_KEY: 'mockfail', OPENAI_API_KEY: 'mock' }, bytes);
+  ok(r.provider === 'openai' && r.model === 'gpt-4.1-mini', '付費 AI：Claude 失敗改用 OpenAI（預設 gpt-4.1-mini）');
+  await ai.setPaidSettings(db, { order: ['openai', 'claude'] });
+  r = await ai.aiReadCard(db, { ...DEV, ANTHROPIC_API_KEY: 'mock', OPENAI_API_KEY: 'mock' }, bytes);
+  ok(r.provider === 'openai', '付費 AI：可設定先用 OpenAI');
+  await ai.setPaidSettings(db, { enabled: false });
+  ok((await ai.aiReadCard(db, { ...DEV, ANTHROPIC_API_KEY: 'mock' }, bytes).catch(e => e)).code === 'off', '付費 AI：暫停後不使用');
+  db = d1();
+  await ai.setPaidSettings(db, { daily_usd: 0.02, monthly_usd: 3 });
+  db.raw.prepare("INSERT INTO ai_paid (day, provider, calls, usd) VALUES (?, 'claude', 50, 0.015)").run(today);
+  const e1 = await ai.aiReadCard(db, { ...DEV, ANTHROPIC_API_KEY: 'mock' }, bytes).catch(e => e);
+  ok(e1.code === 'quota' && /今天/.test(e1.message), '付費 AI：到每日上限就不再呼叫');
+  db = d1();
+  await ai.setPaidSettings(db, { daily_usd: 1, monthly_usd: 0.5 });
+  db.raw.prepare("INSERT INTO ai_paid (day, provider, calls, usd) VALUES (?, 'openai', 100, 0.495)").run(today.slice(0, 8) + '01');
+  const e2 = await ai.aiReadCard(db, { ...DEV, ANTHROPIC_API_KEY: 'mock' }, bytes).catch(e => e);
+  ok(e2.code === 'quota' && /本月|今天/.test(e2.message), '付費 AI：到每月上限就不再呼叫');
+  const c = ai.cleanPaidSettings({ daily_usd: 999, monthly_usd: -5, order: ['x', 'openai'] });
+  ok(c.daily_usd === 20 && c.monthly_usd === 3 && c.order.join() === 'openai,claude', '付費 AI：上限有最大值、順序只接受已知廠商');
+  ok(!(await ai.paidStatus(db, {})).providers.some(p => p.configured), '付費 AI：狀態顯示未設定金鑰');
+}
+
+// ---- 付費 AI：實際送出的請求格式（本機假伺服器）----
+{
+  const http = await import('node:http');
+  const { DatabaseSync } = await import('node:sqlite');
+  const ai = await import('../lib/ai.js');
+  const seen = {};
+  const card = JSON.stringify({ company: '格式測試有限公司', name: '林小華', lines: ['格式測試有限公司', '林小華'] });
+  const srv = http.createServer((req, res) => {
+    let b = ''; req.on('data', d => b += d); req.on('end', () => {
+      const body = JSON.parse(b || '{}'); seen[req.url] = { body, headers: req.headers };
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url === '/v1/messages') res.end(JSON.stringify({ id: 'msg_1', type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn',
+        content: [{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'text', text: '```json\n' + card + '\n```' }], usage: { input_tokens: 1700, output_tokens: 350 } }));
+      else res.end(JSON.stringify({ choices: [{ message: { content: card } }], usage: { prompt_tokens: 1200, completion_tokens: 200 } }));
+    });
+  });
+  await new Promise(r => srv.listen(0, r));
+  const base = 'http://127.0.0.1:' + srv.address().port;
+  const raw = new DatabaseSync(':memory:');
+  for (const sql of [ai.AI_USAGE_SCHEMA, ai.AI_PAID_SCHEMA, ai.SETTINGS_SCHEMA]) raw.exec(sql);
+  const db = { prepare(sql) { let args = []; const st = raw.prepare(sql); return { bind(...a) { args = a; return this; },
+    async first() { const r = st.get(...args); return r ? { ...r } : null; }, async run() { const r = st.run(...args); return { meta: { changes: r.changes } }; } }; } };
+  const img = new Uint8Array([0xff, 0xd8, 0xff, 9, 9, 9]);
+  let r = await ai.aiReadCard(db, { ANTHROPIC_API_KEY: 'sk-test', ANTHROPIC_BASE_URL: base }, img);
+  const m = seen['/v1/messages'];
+  ok(r.provider === 'claude' && r.fields.company === '格式測試有限公司', 'Claude：解析回應（略過 thinking 區塊）');
+  ok(m && (m.headers['x-api-key'] === 'sk-test' || m.headers.authorization === 'Bearer sk-test') && m.body.model === 'claude-haiku-5-5' && m.body.output_config.effort === 'low'
+    && m.body.messages[0].content[0].type === 'image' && m.body.messages[0].content[0].source.type === 'base64' && m.body.messages[0].content[0].source.media_type === 'image/jpeg', 'Claude：請求格式（金鑰、模型、低 effort、base64 圖片）');
+  r = await ai.aiReadCard(db, { OPENAI_API_KEY: 'sk-oa', OPENAI_BASE_URL: base + '/v1' }, img);
+  const o = seen['/v1/chat/completions'];
+  ok(r.provider === 'openai' && r.fields.name === '林小華' && o.headers.authorization === 'Bearer sk-oa' && o.body.model === 'gpt-4.1-mini'
+    && /^data:image\/jpeg;base64,/.test(o.body.messages[0].content[1].image_url.url), 'OpenAI：請求格式與解析');
+  const st = await ai.paidStatus(db, {});
+  ok(Math.abs(st.spent_today - ((1700 * 0.1 + 350 * 0.5) + (1200 * 0.4 + 200 * 1.6)) / 1e6) < 1e-4, `付費 AI：依實際用量計價 US$${st.spent_today}`);
+  srv.close();
+}
+
+// ---- AI 設定（管理員）----
+{
+  let r = await call(ED, 'ai/settings', 'PUT', { daily_usd: 1 });
+  ok(r.status === 403, 'AI 設定：只有管理員能改');
+  r = await call(ADMIN, 'ai/settings', 'PUT', { enabled: true, order: ['openai', 'claude'], daily_usd: 0.5, monthly_usd: 4 });
+  ok(r.status === 200 && r.data.paid.daily_usd === 0.5 && r.data.paid.order[0] === 'openai', 'AI 設定：儲存上限與順序');
+  r = await call(ED, 'ai/status');
+  ok(r.data.paid.providers.length === 2 && r.data.paid.monthly_usd === 4, 'AI 狀態：含付費設定與廠商');
+  await call(ADMIN, 'ai/settings', 'PUT', { enabled: true, order: ['claude', 'openai'], daily_usd: 0.3, monthly_usd: 3 });
 }
 
 // ---- 停用 ----
