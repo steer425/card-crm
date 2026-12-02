@@ -260,19 +260,21 @@
     <div id="tab-add" class="hidden">
       <div class="scan-grid">
         <div class="panel pad">
-          <h3 class="h">1. 拍攝或上傳名片</h3>
+          <h3 class="h">1. 拍攝或上傳名片（正面、背面）</h3>
           <div class="toolbar">
             <button class="btn pri" id="btnCam">開啟相機</button>
-            <label class="btn" for="fileImg" style="margin:0">上傳圖片</label>
-            <input type="file" id="fileImg" accept="image/*" class="hidden">
-            <button class="btn hidden" id="btnShot">拍照</button>
+            <button class="btn" id="btnAddPhone" title="在電腦上顯示 QR code，用手機掃描後就能用手機相機拍正面與背面">📱 用手機拍</button>
+            <label class="btn" for="fileImg" style="margin:0">上傳照片</label>
+            <input type="file" id="fileImg" accept="image/jpeg,image/png,image/webp" multiple class="hidden">
+            <button class="btn pri hidden" id="btnShot">拍正面</button>
             <button class="btn hidden" id="btnCamOff">關閉相機</button>
-            <button class="btn hidden" id="btnRotate" title="向右旋轉 90 度後重新辨識">旋轉 ↻</button>
           </div>
+          <div id="addPairBar" class="hidden"></div>
           <video id="camVideo" class="hidden" playsinline muted></video>
+          <div class="add-sides" id="addSides"></div>
           <canvas id="scanCanvas" class="hidden"></canvas>
           <div id="ocrProgress" class="progress hidden"><div></div><span></span></div>
-          <p class="muted" id="scanHint">手機可直接拍照；電腦可用網路攝影機或上傳名片照片。第一次辨識需下載約 20MB 的中文字庫，之後會快很多。圖片只在你的瀏覽器裡辨識，不會上傳。</p>
+          <p class="muted" id="scanHint">可以用「開啟相機」（電腦攝影機或手機相機）、「📱 用手機拍」（電腦顯示 QR code，用手機拍正面與背面），或「上傳照片」（一次選兩張：第一張是正面、第二張是背面）。拍好會自動辨識文字填入右邊欄位，儲存時名片影像會一起存進客戶資料。</p>
           <h3 class="h hidden" id="ocrTitle">2. 辨識結果（選擇每一行要放到哪個欄位）</h3>
           <div id="ocrLines"></div>
         </div>
@@ -404,6 +406,7 @@
 <script src="vendor/qrcode.js"></script>
 <script src="scan.js"></script>
 <script src="history.js"></script>
+<script src="addcard.js"></script>
 <script src="company.js"></script>
 </body>
 </html>

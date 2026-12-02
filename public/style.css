@@ -466,3 +466,11 @@ body.nav-mini .side-g{border-top:1px solid rgba(255,255,255,.08);padding-top:4px
 .fv-who a{color:#1d55b8;text-decoration:none}
 .co-status{display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;font-size:13px}
 @media (max-width:420px){ header .who .sync{font-size:0} header .who .sync::first-letter{font-size:13px} }
+/* 新增客戶：正面／背面影像（v1.17.0） */
+.add-sides{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0}
+.add-side{margin:0;border:1px solid var(--line);border-radius:8px;padding:8px;background:#fafbfc;min-width:0}
+.add-side figcaption{font-weight:600;font-size:14px;margin-bottom:6px}.add-side figcaption .muted{font-weight:400;font-size:12px}
+.add-prev{aspect-ratio:1.75;display:flex;align-items:center;justify-content:center;background:#fff;border:1px dashed var(--line);border-radius:6px;overflow:hidden}
+.add-prev img{max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in}
+.add-side-btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+#addPairBar{margin:8px 0}

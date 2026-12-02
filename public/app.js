@@ -519,39 +519,16 @@ addForm.addEventListener('submit',e=>{
   busy(addForm.querySelector('[type=submit]'),async()=>{
     const d=readForm(addForm), er=$('#addErr');
     const le=localCheck(d); if(le){er.textContent=le;return;}
-    try{ const r=await api('cards',{method:'POST',body:d}); applyLocal(r.card); er.textContent=''; toast('已新增客戶 '+r.card.id); clearAdd(); }
+    try{ const card=await addSaveCard(d); applyLocal(card); er.textContent=''; toast('已新增客戶 '+card.id+(card.img_front?'（含名片影像）':'')); clearAdd(); addNextFromPhone(); }
     catch(x){ er.textContent=x.message; }
   });
 });
 $('#btnAddClear').onclick=()=>clearAdd();
 function clearAdd(){ buildAddForm(); $('#addErr').textContent=''; $('#dupWarn').innerHTML=''; $('#ocrLines').innerHTML=''; $('#ocrTitle').classList.add('hidden');
-  $('#scanCanvas').classList.add('hidden'); $('#btnRotate').classList.add('hidden'); scanImg=null; }
+  scanImg=null; if(typeof addResetSides==='function') addResetSides(); }
 
-// 相機
-let camStream=null, scanImg=null, scanRot=0;
-$('#btnCam').onclick=async()=>{
-  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ $('#fileImg').setAttribute('capture','environment'); $('#fileImg').click(); return; }
-  try{
-    camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
-    const v=$('#camVideo'); v.srcObject=camStream; await v.play();
-    v.classList.remove('hidden'); $('#scanCanvas').classList.add('hidden');
-    $('#btnShot').classList.remove('hidden'); $('#btnCamOff').classList.remove('hidden'); $('#btnCam').classList.add('hidden');
-  }catch(e){ alertBox('無法開啟相機：'+(e.name==='NotAllowedError'?'請允許瀏覽器使用相機':e.message)+'\n也可以改用「上傳圖片」。'); }
-};
-function stopCam(){ if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null;} $('#camVideo').classList.add('hidden');
-  $('#btnShot').classList.add('hidden'); $('#btnCamOff').classList.add('hidden'); $('#btnCam').classList.remove('hidden'); }
-$('#btnCamOff').onclick=stopCam;
-$('#btnShot').onclick=()=>{
-  const v=$('#camVideo'), c=document.createElement('canvas'); c.width=v.videoWidth; c.height=v.videoHeight;
-  c.getContext('2d').drawImage(v,0,0); stopCam(); scanImg=c; scanRot=0; runOcr();
-};
-$('#fileImg').onchange=e=>{
-  const f=e.target.files[0]; e.target.value=''; $('#fileImg').removeAttribute('capture'); if(!f||!uploadOk([f],['image'])) return;
-  const img=new Image(); img.onload=()=>{ scanImg=img; scanRot=0; URL.revokeObjectURL(img.src); runOcr(); };
-  img.onerror=()=>alertBox('無法讀取這張圖片'); img.src=URL.createObjectURL(f);
-};
-$('#btnRotate').onclick=()=>{ if(!scanImg) return; scanRot=(scanRot+90)%360; runOcr(); };
-
+// 相機與影像（拍照、上傳、用手機拍）在 addcard.js；這裡負責辨識
+let scanImg=null, scanRot=0;
 function drawScan(){
   const src=scanImg, w0=src.naturalWidth||src.width, h0=src.naturalHeight||src.height;
   const scale=Math.min(1,2000/Math.max(w0,h0)), w=Math.round(w0*scale), h=Math.round(h0*scale);
@@ -563,7 +540,6 @@ function drawScan(){
   const im=g.getImageData(0,0,cv.width,cv.height), p=im.data;
   for(let i=0;i<p.length;i+=4){ let y=0.299*p[i]+0.587*p[i+1]+0.114*p[i+2]; y=Math.max(0,Math.min(255,(y-128)*1.4+128)); p[i]=p[i+1]=p[i+2]=y; }
   g.putImageData(im,0,0);
-  cv.classList.remove('hidden'); $('#btnRotate').classList.remove('hidden');
   return cv;
 }
 let tessLoading=null, ocrWorker=null, ocrLogger=null;

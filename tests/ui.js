@@ -9,7 +9,7 @@ const BASE = process.env.BASE || 'http://localhost:8788';
 // [分頁, 功能名稱, 必須看得到的元素（CSS selector）]
 const FEATURES = [
   ['cards', '客戶名片：查詢與清單', ['#searchForm', '#cardList [data-lv-view]', '#cardList [data-lv-colbtn]', '#cardList [data-lv-exp]']],
-  ['add', '新增客戶', ['#tab-add .scan-grid']],
+  ['add', '新增客戶（相機、上傳照片、正反面）', ['#tab-add .scan-grid', '#btnCam', '#addSides .add-side[data-side=front]', '#addSides .add-side[data-side=back]']],
   ['companies', '公司查詢（含我的最愛按鈕）', ['#coSearch', '#coTree li', '#coFav']],
   ['favs', '我的最愛', ['#favList .lv-bar']],
   ['comgmt', '公司管理（聯絡狀態）', ['#comList tbody tr', '#cmStatus']],
@@ -61,6 +61,8 @@ for (const [label, opt] of [['電腦 1024', { viewport: { width: 1024, height: 7
     ok((await p.$eval('#sideNav', e => e.getBoundingClientRect().width)) < 80, `${label}｜左側選單可收合`);
     await p.click('#navToggle');
     ok(await p.isVisible('#shortcuts #btnShortcuts'), `${label}｜標題區有捷徑管理`);
+    await p.click('#sideNav button[data-tab=add]'); await p.waitForTimeout(300);
+    ok(await p.isVisible('#btnAddPhone'), `${label}｜新增客戶：有「用手機拍」（QR code）`);
   }
   await ctx.close();
 }
