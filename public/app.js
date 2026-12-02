@@ -242,7 +242,8 @@ async function loadCards(full){
   }catch(e){ setSync(false,e.status===401?'需重新登入':'離線'); if(full) alertBox(e.message); }
 }
 const syncNow=()=>{ loadCards(false); if(isAdmin()) refreshPending(); };
-function applyLocal(card){ const i=cards.findIndex(c=>c.id===card.id); if(i>=0) cards[i]=card; else cards.push(card); cardsRev++; buildCatFilter(); renderCards(); }
+// quiet＝大量存檔時先不重畫清單，最後再一次重畫
+function applyLocal(card,quiet){ const i=cards.findIndex(c=>c.id===card.id); if(i>=0) cards[i]=card; else cards.push(card); cardsRev++; if(quiet) return; buildCatFilter(); renderCards(); }
 
 /* ---------- 分頁籤 ---------- */
 const TABS=['cards','companies','favs','comgmt','tagco','tags','cstatus','add','scan','review','history','users','data','audit'];
@@ -505,7 +506,7 @@ $('#btnShot').onclick=()=>{
   c.getContext('2d').drawImage(v,0,0); stopCam(); scanImg=c; scanRot=0; runOcr();
 };
 $('#fileImg').onchange=e=>{
-  const f=e.target.files[0]; e.target.value=''; $('#fileImg').removeAttribute('capture'); if(!f) return;
+  const f=e.target.files[0]; e.target.value=''; $('#fileImg').removeAttribute('capture'); if(!f||!uploadOk([f],['image'])) return;
   const img=new Image(); img.onload=()=>{ scanImg=img; scanRot=0; URL.revokeObjectURL(img.src); runOcr(); };
   img.onerror=()=>alertBox('無法讀取這張圖片'); img.src=URL.createObjectURL(f);
 };
@@ -811,7 +812,9 @@ function cardsFromCsv(text){
     .filter(d=>d.id && CSV_KEYS.slice(1).some(k=>d[k]));
 }
 $('#fileImport').onchange=e=>{
-  const f=e.target.files[0]; if(!f) return; const rd=new FileReader();
+  const f=e.target.files[0]; if(!f) return;
+  if(!uploadOk([f],['import'])){ e.target.value=''; return; }
+  const rd=new FileReader();
   rd.onload=()=>{
     e.target.value='';
     let list;
@@ -820,6 +823,7 @@ $('#fileImport').onchange=e=>{
       if(/\.json$/i.test(f.name)||/^\s*[\[{]/.test(txt)){ const d=JSON.parse(txt); list=Array.isArray(d)?d:d.cards; if(!Array.isArray(list)) throw new Error('JSON 裡找不到 cards'); }
       else list=cardsFromCsv(txt);
     }catch(x){ alertBox('無法讀取檔案：'+x.message); return; }
+    if(list.length>UPLOAD_RULES.import.maxRows){ alertBox(`無法匯入：\n檔案有 ${list.length} 筆名片，一次最多匯入 ${UPLOAD_RULES.import.maxRows} 筆，請分成幾個檔案分次匯入。`); return; }
     list=stripMeta(list);
     const exists=new Set(cards.map(c=>c.id)), upd=list.filter(c=>exists.has(c.id)).length;
     confirmBox(`檔案中有 ${list.length} 筆名片：新增 ${list.length-upd} 筆、更新 ${upd} 筆。\n匯入前系統會先自動備份。`,()=>doImport(list,false),'確定匯入');

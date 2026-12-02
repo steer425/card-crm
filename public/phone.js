@@ -66,6 +66,7 @@
 
   document.querySelectorAll('.ph-side input[type=file]').forEach(inp=>inp.addEventListener('change',async()=>{
     const f=inp.files&&inp.files[0]; inp.value=''; if(!f) return;
+    const bad=checkUpload([f],['image']); if(bad){ msg(bad,'warn'); return; }
     const k=inp.closest('.ph-side').dataset.side;
     try{ msg('處理照片中…'); const p=await prepare(f); if(sides[k]) URL.revokeObjectURL(sides[k].url); sides[k]={...p,url:URL.createObjectURL(p.blob)}; msg(''); }
     catch(e){ msg(e.message,'warn'); }

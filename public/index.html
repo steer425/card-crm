@@ -214,7 +214,7 @@
     <div id="tab-history" class="hidden">
       <div class="panel pad hs-step">
         <h3 class="h">步驟 1　上傳名片影像（PDF）</h3>
-        <p class="muted">PDF 可以有多頁、每頁多張名片（例如掃描器一次掃 10 張）。系統會自動找出每張名片，切開、轉正後存成一個暫存批次。也可以直接選 JPG／PNG 圖片。</p>
+        <p class="muted">PDF 可以有多頁、每頁多張名片（例如掃描器一次掃 10 張）。系統會自動找出每張名片，切開、轉正後存成一個暫存批次。也可以直接選 JPG／PNG 圖片。<br><b>上限：</b>PDF 每個檔案 50 MB，一次最多處理 30 頁、切 200 張名片（頁數較多時會請你選這次要處理的頁數範圍，分幾次處理）；圖片每張 20 MB。</p>
         <div class="hs-opts">
           <input type="file" id="hsFile" accept=".pdf,application/pdf,image/jpeg,image/png" multiple>
           <label>切割方式 <select id="hsMode"><option value="auto">自動找出名片</option><option value="grid">固定格線</option></select></label>
@@ -231,7 +231,7 @@
       </div>
       <div class="panel pad hs-step" id="hsStep2">
         <h3 class="h">步驟 2　上傳名片資料（CSV 或 Excel）並對照</h3>
-        <p class="muted">欄位與「名片資料管理」相同（名片編號、分類、中文公司/機構⋯）。系統預設依順序對應（第 1 張影像對第 1 筆資料），也可以用影像辨識自動對照，或在每一列手動改。存檔前會檢查系統裡是否已有同一人（Email、手機、姓名＋公司），有的話會請你確認合併。</p>
+        <p class="muted">欄位與「名片資料管理」相同（名片編號、分類、中文公司/機構⋯）。系統預設依順序對應（第 1 張影像對第 1 筆資料），也可以用影像辨識自動對照，或在每一列手動改。存檔前會檢查系統裡是否已有同一人（Email、手機、姓名＋公司），有的話會請你確認合併。<br><b>上限：</b>CSV／Excel 每個檔案 5 MB，一次最多 1000 筆（筆數較多時會請你選這次要處理的範圍，分幾次處理）。</p>
         <div class="hs-opts">
           <label>暫存批次 <select id="hsBatchSel"></select></label>
           <label class="btn sm hs-file">上傳 CSV／Excel<input type="file" id="hsData" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
@@ -369,7 +369,7 @@
         <h3 class="h">備份清單</h3>
         <div id="backupList"></div>
         <h3 class="h">匯入名片</h3>
-        <p class="muted">支援原始「名片資料管理」CSV、本系統匯出的 CSV／JSON，以及舊版單機 CRM 的 JSON 備份。名片編號相同者更新，不同者新增；匯入前會自動備份。</p>
+        <p class="muted">支援原始「名片資料管理」CSV、本系統匯出的 CSV／JSON，以及舊版單機 CRM 的 JSON 備份。名片編號相同者更新，不同者新增；匯入前會自動備份。檔案最多 20 MB、20000 筆。</p>
         <input type="file" id="fileImport" accept=".csv,.json,text/csv,application/json">
         <h3 class="h wipe-h">清空資料庫</h3>
         <p class="muted">刪除全部名片（含標籤）與掃描暫存批次，帳號、備份與操作紀錄會保留。執行前系統會先自動備份，必要時可從上方「備份」還原名片。</p>
@@ -391,6 +391,7 @@
 
 <script src="version.js"></script>
 <script src="scan-guess.js"></script>
+<script src="upload-rules.js"></script>
 <script src="listview.js"></script>
 <script src="app.js"></script>
 <script src="showcase.js"></script>

@@ -51,7 +51,7 @@ function upgradeImgs(root){
 }
 function pickFile(multiple){
   return new Promise(ok=>{ const i=document.createElement('input'); i.type='file'; i.accept='image/*'; i.multiple=!!multiple;
-    i.onchange=()=>ok([...i.files]); i.click(); });
+    i.onchange=()=>{ const f=[...i.files]; ok(uploadOk(f,['image'],{maxFiles:30})?f:[]); }; i.click(); });
 }
 function lightbox(id,title){
   const m=openModal(`<h2>${esc(title||'圖片')}</h2><div class="body" style="text-align:center"><img class="lb-img" src="${imgUrl(id)}" alt=""><div class="muted lb-note" data-note></div></div>

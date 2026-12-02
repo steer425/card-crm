@@ -668,6 +668,33 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
   ok((await call(ED, 'cards')).data.cards.some(c => c.id === 'HC' + uniq), '暫存清空：客戶名片不受影響');
 }
 
+// ---- v1.14.0 上傳大小檢查（伺服器端）----
+{
+  const big = JSON.stringify({ cards: [{ id: 'x', note: 'x'.repeat(17 * 1048576) }] });
+  const r = await fetch(BASE + '/api/cards/import', { method: 'POST', headers: { 'X-CRM': '1', 'X-Dev-Email': ADMIN, 'Content-Type': 'application/json' }, body: big });
+  const d = await r.json().catch(() => ({}));
+  ok(r.status === 413 && /16 MB/.test(d.error || ''), '上傳檢查：超過 16 MB 的資料請求被拒並說明上限');
+  const im = new Uint8Array(1600000); im[0] = 0xff; im[1] = 0xd8; im[2] = 0xff;
+  const r2 = await fetch(BASE + '/api/images', { method: 'POST', headers: { 'X-CRM': '1', 'X-Dev-Email': ED, 'Content-Type': 'image/jpeg' }, body: im });
+  ok(r2.status === 413, '上傳檢查：太大的圖片被拒');
+  const r3 = await fetch(BASE + '/api/images', { method: 'POST', headers: { 'X-CRM': '1', 'X-Dev-Email': ED, 'Content-Type': 'application/pdf' }, body: new Uint8Array(100) });
+  ok(r3.status === 400, '上傳檢查：不是圖片格式被拒');
+}
+// ---- 上傳檔案檢查（前端共用規則，單元測試）----
+{
+  const sb = { alertBox() {}, openModal() {}, esc: s => s };
+  vm.runInNewContext(fs.readFileSync(new URL('../public/upload-rules.js', import.meta.url), 'utf8') + ';this.checkUpload=checkUpload;this.R=UPLOAD_RULES;', sb);
+  const F = (name, size, type = '') => ({ name, size, type });
+  ok(sb.checkUpload([F('a.pdf', 5675846)], ['pdf']) === '', '上傳檢查：5.7 MB PDF 可以');
+  ok(/太大/.test(sb.checkUpload([F('a.pdf', 51 * 1048576)], ['pdf'])), '上傳檢查：超過 50 MB 的 PDF 被擋');
+  ok(/格式不支援/.test(sb.checkUpload([F('a.xls', 1000)], ['sheet'])), '上傳檢查：.xls 被擋');
+  ok(/格式不支援/.test(sb.checkUpload([F('a.heic', 1000)], ['image'])), '上傳檢查：HEIC 被擋並說明');
+  ok(/空的/.test(sb.checkUpload([F('a.csv', 0)], ['sheet'])), '上傳檢查：空檔案被擋');
+  ok(sb.checkUpload([F('photo', 1000, 'image/jpeg')], ['image']) === '', '上傳檢查：手機相機沒有副檔名的 JPG 可以');
+  ok(/最多選 30/.test(sb.checkUpload(Array.from({ length: 31 }, () => F('a.jpg', 10)), ['image'], { maxFiles: 30 })), '上傳檢查：檔案數量上限');
+  ok(sb.R.sheet.maxRows === 1000 && sb.R.pdf.maxPages === 30, '上傳檢查：筆數與頁數上限設定');
+}
+
 // ---- 停用 ----
 await call(ADMIN, 'users/' + encodeURIComponent(VW), 'PUT', { status: 'disabled' });
 ok((await call(VW, 'cards')).status === 403, '停用後無法讀取');

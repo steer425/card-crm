@@ -390,6 +390,7 @@ table.lv-fixed td,table.lv-fixed th{overflow:hidden;text-overflow:ellipsis;word-
 .hs-x{position:absolute;right:-1px;top:-1px;border:0;background:#d64545;color:#fff;width:20px;height:20px;line-height:18px;padding:0;cursor:pointer;border-radius:0 0 0 4px}
 .hs-thumb{width:120px;border:1px solid var(--line);border-radius:4px;cursor:zoom-in;display:block}
 .hs-thumb.big{width:100%;max-width:420px;margin-bottom:8px}
+.hs-row{font-size:13px;white-space:nowrap}.hs-row input{width:80px}
 .hs-d{font-size:12px;line-height:1.5}.hs-d .muted{display:inline-block;min-width:30px}
 .hs-pick{max-width:260px;margin-bottom:4px;font-size:12px;padding:4px}
 .hs-act{width:auto;font-size:12px;padding:4px}

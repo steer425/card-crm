@@ -95,7 +95,15 @@ async function hsLoadFiles(files){
       if(/pdf$/i.test(f.type)||/\.pdf$/i.test(f.name)){
         const lib=await loadPdfjs();
         const doc=await lib.getDocument({data:new Uint8Array(await f.arrayBuffer()),wasmUrl:'/vendor/pdfjs/wasm/',isEvalSupported:false}).promise;
-        for(let n=1;n<=doc.numPages;n++) hsPages.push({src:{kind:'pdf',doc,n},boxes:[]});
+        const maxP=UPLOAD_RULES.pdf.maxPages-hsPages.length;
+        let from=1, to=doc.numPages;
+        if(doc.numPages>maxP){   // 頁數太多：分段處理，讓使用者選這次的頁數範圍
+          $('#hsStat').textContent='';
+          const r=await rangeDialog({total:doc.numPages,max:Math.max(1,maxP),unit:'頁',what:'PDF 頁數'});
+          if(!r){ doc.destroy(); hsPages=[]; hsDraw(); return; }
+          [from,to]=r; hsFileName+=`（第 ${from}～${to} 頁）`;
+        }
+        for(let n=from;n<=to;n++) hsPages.push({src:{kind:'pdf',doc,n},boxes:[]});
       } else if(/^image\//.test(f.type)) hsPages.push({src:{kind:'img',file:f},boxes:[]});
     }
     if(!hsPages.length) throw new Error('請選擇 PDF 或 JPG／PNG 檔');
@@ -155,7 +163,7 @@ $('#hsPages').addEventListener('pointerdown',e=>{
     if(b.w*r.width>25&&b.h*r.height>15){ hsPages[i].boxes.push(b); hsPages[i].boxes=hsSort(hsPages[i].boxes,hsOpt().order); hsDraw(); } };
   addEventListener('pointermove',mv); addEventListener('pointerup',up);
 });
-$('#hsFile').onchange=e=>{ const f=[...e.target.files]; e.target.value=''; if(f.length) hsLoadFiles(f); };
+$('#hsFile').onchange=e=>{ const f=[...e.target.files]; e.target.value=''; if(f.length&&uploadOk(f,['pdf','image'],{maxFiles:30})) hsLoadFiles(f); };
 ['#hsMode','#hsRows','#hsCols','#hsBack'].forEach(s=>$(s).addEventListener('change',hsRedetect));
 $('#hsOrder').addEventListener('change',()=>{ hsSortAll(); hsDraw(); });
 $('#hsReset').onclick=hsRedetect;
@@ -170,6 +178,7 @@ function hsCrop(c,b,padMm,pxmm){
 function hsFix(crop){ try{ const r=ImgFix.autoCorrect(crop); if(r.cropped&&r.canvas.width*r.canvas.height>crop.width*crop.height*0.5) return r.canvas; }catch(e){} return crop.height>crop.width?ImgFix.rotateCanvas(crop,90):crop; }
 $('#hsSplit').onclick=()=>busy($('#hsSplit'),async()=>{
   const total=hsCount(); if(!total) return;
+  if(total>UPLOAD_RULES.pdf.maxCards){ alertBox(`這次共 ${total} 張名片，一次最多切 ${UPLOAD_RULES.pdf.maxCards} 張。\n請重新上傳 PDF 並選較少的頁數（分幾次處理），或移除不要的框。`); return; }
   const want=$('#hsBatchId').value.trim();
   const note=('歷史資料：'+hsFileName).slice(0,200);
   const b=(await api('scan/batches',{method:'POST',body:{id:want,note}})).batch;
@@ -287,10 +296,22 @@ function hsAutoMap(byRec){
   }
   let j=0; for(const it of hsItems){ if(hsMap.has(it.id)) continue; while(j<hsRows.length&&used.has(j)) j++; if(j<hsRows.length){ hsMap.set(it.id,j); used.add(j); j++; } else hsMap.set(it.id,-1); }
 }
+// 重複檢查用的索引（Email、手機後 8 碼、姓名）：資料多時不用每筆都掃過全部名片（v1.14.0：786 筆 × 852 張曾讓瀏覽器卡住 30 秒）
+let hsIdx={rev:-1};
+function hsIndex(){
+  if(hsIdx.rev===cardsRev&&hsIdx.n===cards.length) return hsIdx;
+  const mail=new Map(), mob=new Map(), nm=new Map(), pos=new Map();
+  const add=(m,k,c)=>{ if(!k) return; let a=m.get(k); if(!a) m.set(k,a=[]); a.push(c); };
+  cards.forEach((c,i)=>{ pos.set(c,i); hsMails(c.email).forEach(x=>add(mail,x,c)); const dg=hsDigits(c.mobile); if(dg.length>=8) add(mob,dg.slice(-8),c); add(nm,fzNorm(c.name),c); });
+  return hsIdx={rev:cardsRev,n:cards.length,mail,mob,nm,pos};
+}
 // 重複檢查：Email、手機、姓名＋公司視為同一人；只有名片編號相同時另外提示（存檔時改用新編號）
 function hsDups(d){
-  const out=[], mails=hsMails(d.email), mob=hsDigits(d.mobile), nm=fzNorm(d.name), co=coNorm(d.company);
-  for(const c of cards){
+  const out=[], mails=hsMails(d.email), mob=hsDigits(d.mobile), nm=fzNorm(d.name), co=coNorm(d.company), ix=hsIndex(), cand=new Set();
+  mails.forEach(m=>(ix.mail.get(m)||[]).forEach(c=>cand.add(c)));
+  if(mob.length>=8) (ix.mob.get(mob.slice(-8))||[]).forEach(c=>cand.add(c));
+  if(nm) (ix.nm.get(nm)||[]).forEach(c=>cand.add(c));
+  for(const c of [...cand].sort((a,b)=>ix.pos.get(a)-ix.pos.get(b))){
     const why=[];
     if(mails.length&&hsMails(c.email).some(m=>mails.includes(m))) why.push('Email 相同');
     if(mob.length>=8&&hsDigits(c.mobile).slice(-8)===mob.slice(-8)) why.push('手機相同');
@@ -299,12 +320,15 @@ function hsDups(d){
   }
   return out.sort((a,b)=>b.why.length-a.why.length);
 }
+let hsIds={rev:-1};
+function hsIdOf(id){ if(hsIds.rev!==cardsRev||hsIds.n!==cards.length) hsIds={rev:cardsRev,n:cards.length,m:new Map(cards.map(c=>[c.id,c]))}; return hsIds.m.get(id)||null; }
 function hsEntries(){
   const list=hsItems.map(it=>{ const j=hsMap.get(it.id); return {key:'it:'+it.id,it,j:j??-1,d:j>=0?hsRows[j]:null}; });
   const used=new Set(list.map(e=>e.j)); hsRows.forEach((d,j)=>{ if(!used.has(j)) list.push({key:'row:'+j,it:null,j,d}); });
   for(const e of list){
     e.rec=e.it?hsRec(e.it):null; e.score=e.d?hsScore(e.d,e.rec):null;
-    e.dups=e.d?hsDups(e.d):[]; e.idTaken=e.d&&e.d.id?cards.find(c=>c.id===e.d.id):null;
+    if(e.d&&e.d._dupRev!==cardsRev){ e.d._dups=hsDups(e.d); e.d._dupRev=cardsRev; }
+    e.dups=e.d?e.d._dups:[]; e.idTaken=e.d&&e.d.id?hsIdOf(e.d.id):null;
     if(!hsAct.has(e.key)) hsAct.set(e.key,!e.d?{act:'skip'}:e.dups.length?{act:'merge',target:e.dups[0].c.id}:{act:'new'});
     e.a=hsAct.get(e.key); e.done=hsDone.get(e.key);
   }
@@ -312,11 +336,14 @@ function hsEntries(){
 }
 const hsLine=(d,keys)=>keys.map(([l,k])=>d&&d[k]?`<div><span class="muted">${l}</span> ${esc(d[k])}</div>`:'').join('');
 const HS_SHOW=[['編號','id'],['公司','company'],['姓名','name'],['英文','ename'],['職稱','title'],['手機','mobile'],['Email','email']];
+const HS_PICK_MAX=60;   // 資料筆數超過時，對照改用輸入列號
 const HS_COLS=[
     {k:'seq',label:'#',nw:1,val:e=>e.it?String(e.it.seq):'—',sort:e=>e.it?String(e.it.seq).padStart(5,'0'):'99999'+String(e.j).padStart(5,'0')},
     {k:'img',label:'影像',nosort:1,noexp:1,html:e=>e.it?`<img class="hs-thumb" src="${thumbUrl(e.it.front)}" data-zoom="${esc(e.it.front)}" alt="名片" loading="lazy">`:'<span class="muted">（沒有影像）</span>'},
     {k:'data',label:'對應的資料',val:e=>e.d?`第 ${e.d._row} 列 ${e.d.id||''} ${e.d.name||e.d.ename||''} ${e.d.company||''}`:'',sort:e=>e.d?String(e.d._row).padStart(6,'0'):'',
-      html:e=>(e.it&&hsRows.length?`<select class="hs-pick" data-it="${esc(e.it.id)}"><option value="-1">（不對應，留在暫存）</option>${hsRows.map((d,j)=>`<option value="${j}" ${j===e.j?'selected':''}>第 ${d._row} 列：${esc([d.id,d.name||d.ename,d.company].filter(Boolean).join(' ').slice(0,40))}</option>`).join('')}</select>`:e.d?`<b>第 ${e.d._row} 列</b>`:'')
+      html:e=>(e.it&&hsRows.length?(hsRows.length<=HS_PICK_MAX?`<select class="hs-pick" data-it="${esc(e.it.id)}"><option value="-1">（不對應，留在暫存）</option>${hsRows.map((d,j)=>`<option value="${j}" ${j===e.j?'selected':''}>第 ${d._row} 列：${esc([d.id,d.name||d.ename,d.company].filter(Boolean).join(' ').slice(0,40))}</option>`).join('')}</select>`
+        // 資料很多時不用下拉選單（每張影像一個上千項的選單會讓畫面變慢），改成輸入列號
+        :`<label class="hs-row">對應第 <input type="number" class="hs-pick" data-it="${esc(e.it.id)}" data-byrow="1" value="${e.d?e.d._row:''}" placeholder="列號" min="1"> 列 <span class="muted">（空白＝不對應）</span></label>`):e.d?`<b>第 ${e.d._row} 列</b>`:'')
         +(e.d?`<div class="hs-d">${hsLine(e.d,HS_SHOW)}</div>`:'')},
     {k:'rec',label:'影像辨識',m:1,val:e=>e.rec?[e.rec.name,e.rec.company,e.rec.mobile,e.rec.email].filter(Boolean).join(' '):'',html:e=>e.rec?`<div class="hs-d">${hsLine(e.rec,HS_SHOW.slice(1))}</div>`:(e.it?'<span class="muted">尚未辨識</span>':'')},
     {k:'score',label:'吻合',nw:1,val:e=>e.score==null?'':e.score>=3?'吻合':e.score>0?'部分吻合':'不符',sort:e=>e.score==null?'':String(e.score+10),
@@ -343,22 +370,33 @@ function hsRender2(reset){
 $('#hsBatchSel').addEventListener('change',()=>busy(null,hsLoadItems));
 $('#hsData').onchange=async e=>{
   const f=e.target.files[0]; e.target.value=''; if(!f) return;
+  if(/\.xls$/i.test(f.name)){ alertBox('無法上傳：\n請在 Excel 另存成 .xlsx 或 CSV 再上傳'); return; }
+  if(!uploadOk([f],['sheet'])) return;
   try{
     let rows;
     if(/\.xlsx$/i.test(f.name)) rows=await readXlsx(await f.arrayBuffer());
     else if(/\.xls$/i.test(f.name)) throw new Error('請在 Excel 另存成 .xlsx 或 CSV 再上傳');
     else { let t=await f.text(); if(t.includes('�')){ try{ t=new TextDecoder('big5').decode(await f.arrayBuffer()); }catch(x){} } rows=parseCsv(t.replace(/^﻿/,'')); }
-    hsRows=hsRowsToCards(rows); hsDataName=f.name;
-    if(!hsRows.length) throw new Error('檔案裡沒有名片資料');
+    let list=hsRowsToCards(rows), name=f.name;
+    if(!list.length) throw new Error('檔案裡沒有名片資料');
+    const max=UPLOAD_RULES.sheet.maxRows;
+    if(list.length>max){   // 筆數太多：分段處理
+      const r=await rangeDialog({total:list.length,max,unit:'筆',what:'資料筆數'}); if(!r) return;
+      list=list.slice(r[0]-1,r[1]); name+=`（第 ${r[0]}～${r[1]} 筆）`;
+    }
+    hsRows=list; hsDataName=name;
     hsAutoMap(hsItems.some(it=>hsRec(it))); hsRender2(true);
     toast(`已讀取 ${hsRows.length} 筆資料`);
   }catch(x){ alertBox('無法讀取資料檔：'+x.message); }
 };
 $('#hsMatch').addEventListener('change',e=>{
-  const p=e.target.closest('.hs-pick'); if(p){ const id=p.dataset.it, j=+p.value;
+  const p=e.target.closest('.hs-pick'); if(p){ const id=p.dataset.it;
+    let j=+p.value;
+    if(p.dataset.byrow){ const v=p.value.trim(); j=v?hsRows.findIndex(d=>String(d._row)===v):-1;
+      if(v&&j<0){ toast(`資料裡沒有第 ${v} 列`); setTimeout(()=>hsRender2(),0); return; } }
     // 同一筆資料只能對到一張影像：被搶走的那張改成不對應
     if(j>=0) for(const [k,v] of hsMap) if(v===j&&k!==id) hsMap.set(k,-1);
-    hsMap.set(id,j); hsAct.delete('it:'+id); hsRender2(); return; }
+    hsMap.set(id,j); hsAct.delete('it:'+id); setTimeout(()=>hsRender2(),0); return; }   // 等輸入框的 blur 結束再重畫
   const a=e.target.closest('.hs-act'); if(a){ const v=a.value; hsAct.set(a.dataset.key,v.startsWith('merge:')?{act:'merge',target:v.slice(6)}:{act:v}); hsRender2(); }
 });
 $('#hsMatch').addEventListener('click',e=>{
@@ -430,16 +468,17 @@ $('#hsSave').onclick=()=>busy($('#hsSave'),async()=>{
         const c=cards.find(x=>x.id===target), data=hsClean(hsMergeData(c,e.d,pick));
         const r=e.it?await api('scan/items/'+encodeURIComponent(e.it.id)+'/merge',{method:'POST',body:{card_id:c.id,data,_v:c._v,img}})
           :await api('cards/'+encodeURIComponent(c.id),{method:'PUT',body:{...c,...data,_v:c._v}});
-        applyLocal(r.card); hsDone.set(e.key,'✓ 已合併到 '+c.id); nMerge++;
+        applyLocal(r.card,true); hsDone.set(e.key,'✓ 已合併到 '+c.id); nMerge++;
       } else {
         const data=hsClean(e.d); if(data.id&&cards.some(c=>c.id===data.id)) data.id='';
         const post=async dd=>e.it?api('scan/items/'+encodeURIComponent(e.it.id)+'/save',{method:'POST',body:{data:dd}}):api('cards',{method:'POST',body:dd});
         let r; try{ r=await post(data); }catch(x){ if(x.status===409&&/編號/.test(x.message)&&data.id){ data.id=''; r=await post(data); } else throw x; }
-        applyLocal(r.card); hsDone.set(e.key,'✓ 已新增 '+r.card.id); nNew++;
+        applyLocal(r.card,true); hsDone.set(e.key,'✓ 已新增 '+r.card.id); nNew++;
       }
     }catch(x){ errs.push(`${e.d.name||e.d.company||'第 '+e.d._row+' 列'}：${x.message}`); hsDone.delete(e.key); }
   }
   prog.classList.add('hidden');
+  buildCatFilter(); renderCards(); coRefresh();
   hsRender2();
   alertBox(`完成：新增 ${nNew} 張、合併 ${nMerge} 張${nSkip?`、略過 ${nSkip} 張`:''}。${errs.length?`\n\n以下 ${errs.length} 筆沒有存成功：\n`+errs.slice(0,20).join('\n'):''}`);
 });
