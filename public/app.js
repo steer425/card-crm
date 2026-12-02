@@ -468,12 +468,22 @@ const STAGE={'loading tesseract core':'載入辨識引擎','initializing tessera
 async function runOcr(){
   const cv=drawScan(); $('#ocrLines').innerHTML=''; $('#ocrTitle').classList.add('hidden');
   try{
-    setProg(0,'載入辨識元件…'); await loadTesseract();
-    ocrLogger=m=>{ if(m.status) setProg(m.progress||0,(STAGE[m.status]||m.status)+'… '+Math.round((m.progress||0)*100)+'%'); };
-    const {data}=await ocrRecognize(cv);
+    // 先用 AI 看圖找欄位（免費額度內），不行再用本機辨識
+    setProg(0.3,'AI 辨識中…');
+    let g=null;
+    try{
+      const src=ImgFix.rotateCanvas(ImgFix.toCanvas(scanImg),scanRot), blob=await compressImage(ImgFix.autoCorrect(src).canvas,...CARD_IMG);
+      const ai=await aiRead('ai/read',{method:'POST',raw:blob});
+      if(ai&&ai.lines.length) g=aiToGuess(ai.fields,ai.lines);
+    }catch(e){ console.warn(e); }
+    if(!g){
+      setProg(0,'載入辨識元件…'); await loadTesseract();
+      ocrLogger=m=>{ if(m.status) setProg(m.progress||0,(STAGE[m.status]||m.status)+'… '+Math.round((m.progress||0)*100)+'%'); };
+      const {data}=await ocrRecognize(cv);
+      const lines=(data.lines&&data.lines.length?data.lines.map(l=>l.text):String(data.text||'').split('\n'));
+      g=CardGuess.guessFields(lines);
+    }
     $('#ocrProgress').classList.add('hidden');
-    const lines=(data.lines&&data.lines.length?data.lines.map(l=>l.text):String(data.text||'').split('\n'));
-    const g=CardGuess.guessFields(lines);
     if(!g.lines.length){ alertBox('沒有辨識到文字。請拍清楚一點、避免反光，或按「旋轉」試試看。'); return; }
     renderOcrLines(g); fillGuess(g.fields);
   }catch(e){ $('#ocrProgress').classList.add('hidden'); alertBox('辨識失敗：'+e.message); }
@@ -502,6 +512,12 @@ function renderOcrLines(g){
     if(k==='note'&&el.value) el.value+='\n'+val; else el.value=val;
     checkDup();
   });
+}
+// AI 結果轉成與本機辨識相同的格式：{fields, lines:[{text, field}]}
+function aiToGuess(fields,lines){
+  const key=x=>String(x).replace(/\s/g,'').toLowerCase(), taken=new Set(), fl=Object.entries(fields||{}).filter(([,v])=>key(v).length>=2);
+  return {fields:fields||{},lines:lines.map(text=>{ const k=key(text); const hit=fl.find(([fk,v])=>!taken.has(fk)&&(k.includes(key(v))||key(v).includes(k)&&k.length>=3));
+    if(hit) taken.add(hit[0]); return {text,field:hit?hit[0]:''}; })};
 }
 function cleanFor(k,t){
   t=t.replace(/^(tel|t|phone|電話|mobile|mob|m|cell|手機|行動|e-?mail|e|信箱|add|addr|address|地址|line(?:\s*id)?)\s*[:.]?\s*/i,'').trim();
@@ -609,7 +625,9 @@ async function renderBackups(){
   try{
     const r=await api('backups');
     $('#backupStat').textContent=r.backups.length?`共 ${r.backups.length} 份`:'尚無備份';
-    api('images/stats').then(s=>{ $('#imgStat').textContent=`目前圖片 ${s.count} 張，約 ${(s.bytes/1048576).toFixed(1)} MB（免費額度每個資料庫 500 MB）。`; }).catch(()=>{});
+    api('images/stats').then(s=>{ $('#imgStat').textContent=`目前圖片 ${s.count} 張（其中原始圖 ${s.originals} 張），約 ${(s.bytes/1048576).toFixed(1)} MB（免費額度每個資料庫 500 MB）。`;
+      $('#thumbBar').classList.toggle('hidden',!s.noThumb); $('#btnThumbs').textContent=`為舊圖片產生縮圖（${s.noThumb} 張）`; }).catch(()=>{});
+    api('ai/status').then(a=>{ $('#aiStat').textContent=a.enabled?`AI 名片辨識（只用免費額度）：今天已用 ${a.neurons} / ${a.limit}（約 ${a.calls} 次），用完會自動改用本機辨識，台灣時間每天早上 8 點重置。`:'AI 名片辨識未啟用，使用瀏覽器本機辨識。'; }).catch(()=>{});
     $('#backupBody').innerHTML=r.backups.map(b=>`<tr><td class="nw">${esc(fmtTime(b.created_at))}</td><td>${esc(KIND_NAMES[b.kind]||b.kind)}</td><td>${b.count}</td><td class="hide-m muted">${esc(b.created_by)}</td>
       <td class="actions"><button class="btn sm" data-bj="${b.id}">JSON</button> <button class="btn sm" data-bc="${b.id}">CSV</button> <button class="btn sm danger" data-br="${b.id}" data-n="${b.count}" data-t="${esc(fmtTime(b.created_at))}">還原</button></td></tr>`).join('')
       ||'<tr><td colspan="5" class="muted" style="text-align:center;padding:20px">尚無備份。系統會在今天第一次有人使用時自動建立。</td></tr>';
@@ -625,6 +643,23 @@ $('#backupBody').addEventListener('click',e=>{
   if(b.dataset.br) confirmBox(`將以 ${b.dataset.t} 的備份（${b.dataset.n} 筆）取代目前全部名片。\n還原前會自動先備份目前資料。`,()=>busy(null,async()=>{
     const r=await api('backups/'+b.dataset.br+'/restore',{method:'POST',body:{}}); cardVersion=0; await loadCards(true); await renderBackups(); alertBox(`已還原 ${r.count} 筆名片。`);
   }),'確定還原');
+});
+/* 舊圖片補縮圖：在瀏覽器把原圖縮小後上傳（伺服器無法縮圖） */
+$('#btnThumbs').onclick=e=>busy(e.target,async()=>{
+  const bad=new Set(); let done=0;
+  for(;;){
+    const r=await api('images/missing-thumbs'), ids=r.ids.filter(id=>!bad.has(id));
+    if(!ids.length) break;
+    let k=0;
+    for(const id of ids){
+      k++;
+      try{ const res=await fetch(imgUrl(id),{credentials:'same-origin'}); if(!res.ok) throw new Error(res.status);
+        await api('images/'+encodeURIComponent(id)+'/thumb',{method:'PUT',raw:await makeThumb(await loadImageFile(await res.blob()))}); done++; }
+      catch(x){ bad.add(id); }
+      $('#thumbStat').textContent=`已完成 ${done} 張，剩下約 ${Math.max(0,r.left-k)} 張…`;
+    }
+  }
+  $('#thumbStat').textContent=`完成：產生 ${done} 張縮圖${bad.size?`，${bad.size} 張無法處理`:''}。`; renderBackups();
 });
 /* 清空資料庫：一定要先下載備份，並親手輸入確認文字 */
 const WIPE_PHRASE='清空資料庫';

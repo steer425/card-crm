@@ -28,14 +28,38 @@ async function compressImage(src,maxSide=1600,quality=0.82){
   throw new Error('圖片無法壓縮到 1.4MB 以下');
 }
 async function uploadImage(blob){ const r=await api('images',{method:'POST',raw:blob}); return r.id; }
+/* 縮圖與原圖：每張圖另存縮圖（長邊 480 像素，約 20~40KB），手機與慢速網路先顯示縮圖；裁切過的名片另存未裁切原圖，可檢視與下載 */
+const THUMB_IMG=[480,0.7], ORIG_IMG=[2000,0.8];
+const thumbUrl=id=>imgUrl(id)+'?s=t';
+const origUrl=(id,dl)=>imgUrl(id)+'?s=o'+(dl?'&dl=1':'');
+async function makeThumb(src){ return compressImage(src,...THUMB_IMG); }
+// main：要存的圖（已裁切校正）；orig：未裁切的原圖（有裁切才給）；size：壓縮規格。回傳 {id, blob}
+async function uploadCardImage(main,orig,size=CARD_IMG,send=(p,b)=>api(p,{method:p.endsWith('/thumb')?'PUT':'POST',raw:b})){
+  let oid='';
+  if(orig){ try{ oid=(await send('images?kind=orig',await compressImage(orig,...ORIG_IMG))).id; }catch(e){ console.warn('原圖上傳失敗',e); } }
+  const blob=await compressImage(main,...size);
+  const r=await send('images'+(oid?'?orig='+encodeURIComponent(oid):''),blob);
+  try{ await send('images/'+encodeURIComponent(r.id)+'/thumb',await makeThumb(main)); }catch(e){ console.warn('縮圖上傳失敗',e); }
+  return {id:r.id,blob};
+}
+// 慢速網路或手機：只顯示縮圖；其他情況先顯示縮圖，背景載入完整圖再換上
+function slowNet(){ const c=navigator.connection; return !!(c&&(c.saveData||/(^|-)(2g|3g)$/.test(c.effectiveType||'')))||window.innerWidth<700; }
+function progImg(id,attrs=''){ return `<img src="${thumbUrl(id)}" data-full="${esc(imgUrl(id))}" ${attrs}>`; }
+function upgradeImgs(root){
+  if(slowNet()) return;
+  root.querySelectorAll('img[data-full]').forEach(im=>{ const f=new Image(); f.onload=()=>{ if(im.isConnected) im.src=f.src; }; f.src=im.dataset.full; im.removeAttribute('data-full'); });
+}
 function pickFile(multiple){
   return new Promise(ok=>{ const i=document.createElement('input'); i.type='file'; i.accept='image/*'; i.multiple=!!multiple;
     i.onchange=()=>ok([...i.files]); i.click(); });
 }
 function lightbox(id,title){
-  const m=openModal(`<h2>${esc(title||'圖片')}</h2><div class="body" style="text-align:center"><img class="lb-img" src="${imgUrl(id)}" alt=""></div>
-    <div class="foot"><a class="btn" href="${imgUrl(id)}" target="_blank" rel="noopener">在新分頁開啟</a><button class="btn pri" data-x>關閉</button></div>`);
+  const m=openModal(`<h2>${esc(title||'圖片')}</h2><div class="body" style="text-align:center"><img class="lb-img" src="${imgUrl(id)}" alt=""><div class="muted lb-note" data-note></div></div>
+    <div class="foot"><button class="btn" data-orig>檢視原始圖</button><a class="btn" href="${origUrl(id,true)}" download>下載原始圖</a><a class="btn" href="${imgUrl(id)}" target="_blank" rel="noopener">在新分頁開啟</a><button class="btn pri" data-x>關閉</button></div>`);
   m.querySelector('.modal').classList.add('wide');
+  const img=m.querySelector('.lb-img'), b=m.querySelector('[data-orig]'); let orig=false;
+  b.onclick=()=>{ orig=!orig; img.src=orig?origUrl(id):imgUrl(id); b.textContent=orig?'檢視校正後的圖':'檢視原始圖';
+    m.querySelector('[data-note]').textContent=orig?'原始圖：拍攝或上傳時未裁切的影像（舊資料沒有原始圖時顯示目前的圖）':''; };
   m.querySelector('[data-x]').onclick=()=>m.remove();
 }
 
@@ -62,7 +86,7 @@ function viewCard(id){
           <div class="sc-tabs">${SIDES.map((x,i)=>`<button class="btn sm ${i===side?'pri':''}" data-side="${i}">${x.label}${c[x.k]?'':'（無）'}</button>`).join('')}</div>
           <div class="sc-stage card-stage">
             <button class="arrow l" data-flip title="翻面">‹</button>
-            ${sid?`<img src="${imgUrl(sid)}" alt="名片${s.label}" data-zoom="${esc(sid)}" data-zt="名片${s.label}">`:`<div class="empty">尚無名片${s.label}圖片</div>`}
+            ${sid?progImg(sid,`alt="名片${s.label}" data-zoom="${esc(sid)}" data-zt="名片${s.label}"`):`<div class="empty">尚無名片${s.label}圖片</div>`}
             <button class="arrow r" data-flip title="翻面">›</button>
           </div>
           ${canEdit()?`<div class="sc-act"><button class="btn sm" data-up="${s.k}">${sid?'更換':'上傳'}${s.label}</button>${sid?` <button class="btn sm danger" data-rm="${s.k}">移除</button>`:''}</div>`:''}
@@ -71,7 +95,7 @@ function viewCard(id){
           <div class="sc-tabs"><b>個人照片</b> <span class="muted">${ph+1} / 3${nPhotos?'':'（尚無照片）'}</span></div>
           <div class="sc-stage photo-stage">
             <button class="arrow l" data-ph="-1" title="上一張">‹</button>
-            ${pid?`<img src="${imgUrl(pid)}" alt="個人照片 ${ph+1}" data-zoom="${esc(pid)}" data-zt="個人照片 ${ph+1}">`:`<div class="empty">照片 ${ph+1}<br>（尚未上傳）</div>`}
+            ${pid?progImg(pid,`alt="個人照片 ${ph+1}" data-zoom="${esc(pid)}" data-zt="個人照片 ${ph+1}"`):`<div class="empty">照片 ${ph+1}<br>（尚未上傳）</div>`}
             <button class="arrow r" data-ph="1" title="下一張">›</button>
           </div>
           <div class="dots">${PHOTOS.map((k,i)=>`<span class="dot ${i===ph?'on':''} ${c[k]?'has':''}" data-go="${i}"></span>`).join('')}</div>
@@ -86,10 +110,15 @@ function viewCard(id){
       </dl></div>
     </div>
     <div class="foot"><span class="muted" style="margin-right:auto">鍵盤 ← → 可瀏覽個人照片</span><button class="btn" data-co>同公司名片</button>${canEdit()?'<button class="btn" data-e>編輯資料</button>':''}<button class="btn pri" data-x>關閉</button></div>`;
+    upgradeImgs(box);
   }
   async function setSlot(slot,file){
     const c=card(); let image='';
-    if(file){ const blob=await compressImage(file,...(PHOTOS.includes(slot)?[1000,0.8]:CARD_IMG)); image=await uploadImage(blob); }
+    if(file){
+      const img=await loadImageFile(file);
+      if(PHOTOS.includes(slot)) image=(await uploadCardImage(img,null,[1000,0.8])).id;
+      else { const r=ImgFix.autoCorrect(img); image=(await uploadCardImage(r.canvas,r.cropped?img:null)).id; }  // 名片正反面：自動裁成名片大小，另存原圖
+    }
     try{ const r=await api('cards/'+encodeURIComponent(c.id)+'/images',{method:'PUT',body:{slot,image}}); applyLocal(r.card); render(); toast(image?'已上傳':'已移除'); }
     catch(e){ if(e.status===409||e.status===404) await loadCards(false); throw e; }
   }

@@ -1,0 +1,16 @@
+// 本機開發用設定（npm run dev）：與 wrangler.jsonc 相同，但不綁定 Workers AI（本機無法連線；改用 AI_MOCK 模擬）。修改 wrangler.jsonc 時請一併修改。
+{
+  "name": "fm-card-crm",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-09-01",
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  // 保留在 Cloudflare 後台設定的 ADMIN_EMAILS、ACCESS_TEAM_DOMAIN、ACCESS_AUD，部署時不覆蓋
+  "keep_vars": true,
+  "d1_databases": [
+    // 名片圖片也存在這個資料庫（images 資料表）。程式支援另加綁定 IMG 把圖片分到第二個資料庫，空間不夠時再啟用。
+    { "binding": "DB", "database_name": "card-crm" }
+  ],
+  "observability": { "enabled": true },
+  // 非 main 分支（例如 PR）的預覽建置會執行 npx wrangler preview，需要這個區塊（可為空）
+  "previews": {}
+}

@@ -1,6 +1,6 @@
 # card-crm
 
-FutureMed Custom Relationship Management：名片客戶管理雲端版。目前版本：v1.7.0（畫面左上角，點版本號可看更新紀錄）。
+FutureMed Custom Relationship Management：名片客戶管理雲端版。目前版本：v1.8.0（畫面左上角，點版本號可看更新紀錄）。
 
 - 前端：`public/`（純 HTML + JS，無建置步驟）
 - 後端：Cloudflare Workers（`src/worker.js`：`/api/*` → `lib/api.js`，其餘由 `public/` 靜態資源提供），設定在 `wrangler.jsonc`
@@ -21,6 +21,8 @@ FutureMed Custom Relationship Management：名片客戶管理雲端版。目前�
 | 新增客戶 | 開啟相機或上傳名片照片 → 辨識文字 → 自動猜測欄位 → 可逐行改選欄位 → 重複名片提示 → 儲存 |
 | 掃描暫存 | 開始新批次取得批號（`yyyymmdd-NN`）→ 左欄正面、右欄背面（橫式相機畫面或選檔）→ 自動校正（轉正、裁成名片大小、亮度）→「影像存檔」並提示下一張；點縮圖可重新編輯或刪除；存檔後背景辨識 |
 | 用手機拍 | 電腦掃描暫存按「📱 用手機拍」顯示 QR code，手機掃描後免登入開啟拍照頁（`/phone`），拍好的正反面即時傳進該批次並在電腦上辨識；連結 2 小時有效、只能傳進該批次，可隨時中斷 |
+| AI 名片辨識 | Cloudflare Workers AI（`wrangler.jsonc` 的 `ai` 綁定，部署時自動生效，不需到後台設定）看圖直接擷取欄位；只用免費額度：每天上限 `AI_DAILY_NEURONS`（預設 8000，最高 9500，免費為 10000），用完或失敗自動改用瀏覽器 Tesseract；可設 `AI_OFF=1` 關閉、`AI_MODEL` 指定模型 |
+| 縮圖與原始圖 | 名片圖自動裁切校正並另存未裁切原始圖（可檢視／下載）；每張圖另存約 480 像素縮圖，手機與慢速網路先載入縮圖 |
 | 標籤 | 每張名片可加多個自訂標籤；依標籤篩選（全部／任一符合）、批次加／移除、標籤管理（改名、合併、刪除）、複製查詢結果的 Email |
 | 公司查詢 | 同公司多窗口自動歸戶（名稱正規化、英文縮稱、公司 Email 網域、公司欄位含部門）；公司樹狀選單＋名片清單＋名片與標籤 |
 | 模糊搜尋 | 一個框搜尋全部欄位，不分大小寫／全半形／臺台、忽略符號，容許一兩個錯字；與各欄位查詢並用 |
@@ -51,7 +53,7 @@ Access（v1.3.0 起可不用）：改用帳號密碼後，先在 Access 開著�
 
 ```bash
 npm install
-npm run dev          # http://localhost:8788，使用本機 D1，admin@example.com 為管理員
+npm run dev          # http://localhost:8788，使用本機 D1（設定檔 wrangler.dev.jsonc，AI 以 AI_MOCK 模擬），admin@example.com 為管理員
 npm test             # 另開一個終端機執行；SEED=名片.json npm test 可一併測試匯入 780 筆
 ```
 

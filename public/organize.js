@@ -134,12 +134,13 @@ function coRenderDetail(){
   if(!c[SIDES[coSide].k]&&c[SIDES[1-coSide].k]) coSide=1-coSide;
   const sid=c[SIDES[coSide].k];
   box.innerHTML=`<div class="co-card">
-    <div class="co-img">${sid?`<img src="${imgUrl(sid)}" alt="名片" data-zoom="${esc(sid)}">`:'<div class="ph">尚無名片圖片</div>'}
+    <div class="co-img">${sid?progImg(sid,`alt="名片" data-zoom="${esc(sid)}"`):'<div class="ph">尚無名片圖片</div>'}
       ${c.img_front&&c.img_back?`<div class="sc-tabs">${SIDES.map((s,i)=>`<button class="btn sm ${i===coSide?'pri':''}" data-coside="${i}">${s.label}</button>`).join('')}</div>`:''}</div>
     <div class="co-info"><h3>${esc(c.name||c.ename||'(未填姓名)')} <span class="muted" style="font-weight:400">${esc(c.title||'')}</span></h3>
       <dl>${[['部門','dept'],['手機','mobile'],['公司電話','tel'],['Email','email'],['Line','line'],['地址','addr'],['名片編號','id']].filter(([,k])=>c[k]).map(([l,k])=>`<dt>${l}</dt><dd>${esc(c[k])}</dd>`).join('')}</dl>
       <div class="co-tags"><b>標籤</b>${canEdit()?'<div id="coTagBox"></div><div class="stat" id="coTagState"></div>':`<div>${tagsHtml(c)||'<span class="muted">（無）</span>'}</div>`}</div>
       <div class="toolbar" style="margin-top:8px"><button class="btn sm" data-coview>名片展示</button>${canEdit()?'<button class="btn sm" data-coedit>編輯資料</button>':''}</div></div></div>`;
+  upgradeImgs(box);
   if(canEdit()){
     let t=null;
     tagInput($('#coTagBox'),tagsOf(c),{placeholder:'輸入標籤後按 Enter',onChange(tags){ clearTimeout(t); $('#coTagState').textContent='儲存中…';

@@ -207,7 +207,7 @@ header nav button{white-space:nowrap;flex-shrink:0}
 .ft-line.on{background:#dfeaff;border-color:var(--pri)}
 .ft-line .ft-t{flex:1;word-break:break-all}
 .ft-copy{border:1px solid var(--line);background:#fff;border-radius:5px;font-size:12px;padding:2px 7px;cursor:pointer;color:var(--muted)}
-.ft-all{margin-top:8px;font-size:13px;background:#fff}
+.ft-all{margin:0 0 10px;font-size:13px;background:#fff;width:100%}.ft-all-h{font-weight:600;font-size:13px;margin-bottom:4px}
 input.flash,textarea.flash{background:#e3f6e9;transition:background .2s}
 @media (max-width:900px){ .rv-split{grid-template-columns:1fr} .rv-full{position:static;max-height:none} }
 /* v1.3.0 帳號密碼 */
@@ -313,3 +313,5 @@ table.tm td{padding:5px 4px;border-bottom:1px solid var(--line)}
 .ph-bar{display:flex;gap:10px;margin:14px 0 8px}.ph-bar #phSend{flex:1;padding:14px;font-size:16px}
 .ph-count{font-weight:600;color:var(--ok);text-align:center}
 @media (max-width:360px){.ph-sides{grid-template-columns:1fr}}
+.lb-note{margin-top:6px;font-size:12px}
+.ai-tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:8px;background:#eef4ff;color:var(--pri);margin-left:6px;font-weight:normal}

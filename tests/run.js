@@ -368,6 +368,89 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
   ok((await call(ED, 'cards')).data.cards.find(c => c.id === t1.id).tags === '新標籤', '匯入有標籤欄時以匯入為準');
 }
 
+// ---- 縮圖、原始圖、AI 辨識 ----
+{
+  const jpeg = (n = 2000) => { const b = new Uint8Array(n); b[0] = 0xff; b[1] = 0xd8; b[2] = 0xff; for (let i = 3; i < n; i++) b[i] = (i * 7) % 256; return b; };
+  const up = async (who, bytes, q = '', method = 'POST', path = 'images') => {
+    const res = await fetch(BASE + '/api/' + path + q, { method, headers: { 'X-CRM': '1', 'X-Dev-Email': who, 'Content-Type': 'image/jpeg' }, body: bytes });
+    let data = null; try { data = await res.json(); } catch {} return { status: res.status, data };
+  };
+  const get = async (id, q = '') => { const res = await fetch(BASE + '/api/images/' + id + q, { headers: { 'X-Dev-Email': ADMIN } }); return { status: res.status, len: (await res.arrayBuffer()).byteLength, cd: res.headers.get('Content-Disposition') }; };
+  const o = await up(ED, jpeg(5000), '?kind=orig');
+  const m = await up(ED, jpeg(3000), '?orig=' + o.data.id);
+  ok(o.status === 201 && m.status === 201, '圖片：上傳原始圖與校正後的圖');
+  ok((await get(m.data.id, '?s=t')).len === 3000, '縮圖：還沒有縮圖時給原本的圖');
+  ok((await up(ED, jpeg(800), '', 'PUT', `images/${m.data.id}/thumb`)).status === 200, '縮圖：上傳縮圖');
+  ok((await get(m.data.id, '?s=t')).len === 800 && (await get(m.data.id)).len === 3000, '縮圖：?s=t 取縮圖、原本網址仍是完整圖');
+  ok((await up(ED, jpeg(900), '', 'PUT', `images/${m.data.id}/thumb`)).data.skipped === true && (await get(m.data.id, '?s=t')).len === 800, '縮圖：已有縮圖不會被換掉');
+  ok((await up(VW.replace('vw', 'vx'), jpeg(900), '', 'PUT', `images/${m.data.id}/thumb`)).status === 403, '縮圖：沒權限不能上傳');
+  ok((await up(ED, new Uint8Array(250000).fill(0xff), '', 'PUT', `images/${m.data.id}/thumb`)).status === 413, '縮圖：太大被拒');
+  const og = await get(m.data.id, '?s=o&dl=1');
+  ok(og.len === 5000 && /attachment/.test(og.cd) && /original/.test(og.cd), '原始圖：可檢視與下載');
+  ok((await get(o.data.id ? m.data.id : '', '?s=o')).len === 5000, '原始圖：?s=o 取原始圖');
+  const plain = await up(ED, jpeg(1200));
+  ok((await get(plain.data.id, '?s=o')).len === 1200, '原始圖：沒有原始圖時給目前的圖');
+  ok((await call(ED, 'images/missing-thumbs')).data.ids.includes(plain.data.id) && !(await call(ED, 'images/missing-thumbs')).data.ids.includes(o.data.id), '縮圖：可列出還沒有縮圖的圖片（不含原始圖）');
+  const pb = 'AI測試-' + uniq; await call(ED, 'scan/batches', 'POST', { id: pb });
+  ok((await call(ED, `scan/batches/${encodeURIComponent(pb)}/items`, 'POST', { front: o.data.id })).status === 400, '原始圖不能當名片圖使用');
+  const st = await call(ED, 'images/stats');
+  ok(st.status === 403, '圖片統計限管理員');
+  const s2 = (await call(ADMIN, 'images/stats')).data;
+  ok(s2.originals >= 1 && s2.noThumb >= 1, `圖片統計含原始圖 ${s2.originals}、未有縮圖 ${s2.noThumb}`);
+  // 捨棄暫存時連同原始圖一起刪
+  const it = (await call(ED, `scan/batches/${encodeURIComponent(pb)}/items`, 'POST', { front: m.data.id })).data.item;
+  await call(ED, 'scan/items/' + it.id, 'DELETE');
+  ok((await get(m.data.id)).len === 0 || (await fetch(BASE + '/api/images/' + o.data.id, { headers: { 'X-Dev-Email': ADMIN } })).status === 404, '捨棄後原始圖一併刪除');
+  // AI（本機用模擬 AI）
+  const a0 = (await call(ED, 'ai/status')).data;
+  ok(a0.enabled && a0.limit <= 9500, `AI：已啟用，每日上限 ${a0.limit}（低於免費 10,000）`);
+  const img = (await up(ED, jpeg(4000))).data.id;
+  let r2 = await call(ED, 'ai/images', 'POST', { front: img, back: img });
+  ok(r2.status === 200 && r2.data.fields.company === '未來醫療股份有限公司' && r2.data.fields.name === '王小明' && r2.data.fields.email === 'simon@futuremed.asia', 'AI：欄位辨識並整理（姓名去空白、Email 小寫）');
+  ok(!('fax' in r2.data.fields) && r2.data.lines.front.length > 3 && r2.data.lines.back.length > 3, 'AI：不在系統欄位的不收、正反面文字行');
+  const a1 = (await call(ED, 'ai/status')).data;
+  ok(a1.calls === a0.calls + 2 && a1.neurons > a0.neurons, `AI：記錄用量（${a1.neurons} neurons）`);
+  r2 = await fetch(BASE + '/api/ai/read', { method: 'POST', headers: { 'X-CRM': '1', 'X-Dev-Email': ED, 'Content-Type': 'image/jpeg' }, body: jpeg(3000) });
+  ok(r2.status === 200 && (await r2.json()).fields.mobile === '0919-531-052', 'AI：直接送圖片辨識（新增客戶）');
+  ok((await call(VW, 'ai/images', 'POST', { front: img })).status === 403, 'AI：沒有編輯權限不能用');
+  ok((await call(ED, 'ai/images', 'POST', {})).status === 400, 'AI：沒給圖片被拒');
+}
+
+// ---- AI 免費額度保護（單元測試）----
+{
+  const { aiReadCard, mockAi, parseAiJson, normalizeAi, aiLimit } = await import('../lib/ai.js');
+  const fakeDb = () => {
+    const row = { calls: 0, neurons: 0, fails: 0 };
+    return { row, prepare(sql) { let args = []; return {
+      bind(...a) { args = a; return this; },
+      async first() { return /FROM ai_usage/.test(sql) ? (row.calls || row.neurons ? { ...row } : null) : null; },
+      async run() {
+        if (/MAX\(neurons/.test(sql)) row.neurons = Math.max(row.neurons, args[1]);
+        else if (/INSERT INTO ai_usage/.test(sql)) { row.calls++; row.neurons += args[1]; row.fails += args[2]; }
+        return { meta: { changes: 1 } };
+      } }; } };
+  };
+  ok(aiLimit({}) === 8000 && aiLimit({ AI_DAILY_NEURONS: '50000' }) === 9500, 'AI 額度：預設 8000，設定再高也不超過 9500（免費 10,000 以內）');
+  ok(parseAiJson({ response: '說明\n```json\n{"name":"甲"}\n```' }).name === '甲' && parseAiJson({ response: { name: '乙' } }).name === '乙' && parseAiJson({ response: 'no json' }) === null, 'AI：解析各種回應格式');
+  ok(normalizeAi({ name: 'N/A', tel: ['02-1', '02-2'] }).fields.tel === '02-1；02-2' && !normalizeAi({ name: 'N/A' }).fields.name, 'AI：整理空值與陣列');
+  const bytes = new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]);
+  let db = fakeDb();
+  ok((await aiReadCard(db, {}, bytes).catch(e => e)).code === 'off', 'AI：沒有綁定時回報未啟用（改用本機）');
+  ok((await aiReadCard(db, { AI: mockAi('1'), AI_OFF: '1' }, bytes).catch(e => e)).code === 'off', 'AI：可用 AI_OFF 關閉');
+  db.row.calls = 1; db.row.neurons = 7900;
+  let called = false;
+  const spy = { async run() { called = true; return { response: '{}' }; } };
+  ok((await aiReadCard(db, { AI: spy }, bytes).catch(e => e)).code === 'quota' && !called, 'AI：快到每日上限就不再呼叫（不會產生費用）');
+  db = fakeDb();
+  ok((await aiReadCard(db, { AI: mockAi('quota') }, bytes).catch(e => e)).code === 'quota' && db.row.neurons >= 8000, 'AI：Cloudflare 回報免費額度用完，當天停用');
+  ok((await aiReadCard(db, { AI: mockAi('1') }, bytes).catch(e => e)).code === 'quota', 'AI：停用後同一天不再呼叫');
+  db = fakeDb();
+  ok((await aiReadCard(db, { AI: mockAi('fail') }, bytes).catch(e => e)).code === 'error', 'AI：模型錯誤時回報（前端改用本機辨識）');
+  db = fakeDb();
+  const ok1 = await aiReadCard(db, { AI: mockAi('1') }, bytes);
+  ok(ok1.fields.company && db.row.neurons > 0 && db.row.neurons < 200, `AI：每次約 ${db.row.neurons} neurons`);
+}
+
 // ---- 停用 ----
 await call(ADMIN, 'users/' + encodeURIComponent(VW), 'PUT', { status: 'disabled' });
 ok((await call(VW, 'cards')).status === 403, '停用後無法讀取');

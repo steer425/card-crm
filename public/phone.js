@@ -4,7 +4,7 @@
   const $=s=>document.querySelector(s);
   const token=(location.hash.match(/[#&]t=([A-Za-z0-9_-]+)/)||[])[1]||'';
   const CARD_IMG=[1400,0.78];
-  const sides={front:null,back:null};   // 每面：{blob,url}
+  const sides={front:null,back:null};   // 每面：{blob（校正後）, thumb, orig（未裁切原圖，有裁切才有）, url}
   let sent=0, busy=false;
 
   async function call(path,opt={}){
@@ -36,12 +36,20 @@
     }
     throw new Error('照片無法壓縮到 1.4MB 以下');
   }
-  // 與電腦版相同：找出名片範圍、轉正、裁切、調亮度後壓縮
+  // 與電腦版相同：找出名片範圍、轉正、裁成名片大小、調亮度後壓縮；另做縮圖，有裁切時保留原圖
   async function prepare(file){
     const img=await loadImg(file);
-    let cv; try{ cv=window.ImgFix?ImgFix.autoCorrect(img).canvas:null; }catch(e){ cv=null; }
+    let cv=null, cropped=false; try{ if(window.ImgFix){ const r=ImgFix.autoCorrect(img); cv=r.canvas; cropped=r.cropped; } }catch(e){ cv=null; }
     if(!cv){ cv=document.createElement('canvas'); cv.width=img.naturalWidth; cv.height=img.naturalHeight; cv.getContext('2d').drawImage(img,0,0); }
-    return compress(cv,...CARD_IMG);
+    const blob=await compress(cv,...CARD_IMG), thumb=await compress(cv,480,0.7);
+    let orig=null; if(cropped){ const oc=document.createElement('canvas'); oc.width=img.naturalWidth; oc.height=img.naturalHeight; oc.getContext('2d').drawImage(img,0,0); orig=await compress(oc,2000,0.8); }
+    return {blob,thumb,orig};
+  }
+  async function upSide(s){
+    let oid=''; if(s.orig){ try{ oid=(await call('/images?kind=orig',{method:'POST',raw:s.orig})).id; }catch(e){} }
+    const r=await call('/images'+(oid?'?orig='+encodeURIComponent(oid):''),{method:'POST',raw:s.blob});
+    try{ await call('/images/'+encodeURIComponent(r.id)+'/thumb',{method:'PUT',raw:s.thumb}); }catch(e){}
+    return r.id;
   }
   function render(){
     for(const k of ['front','back']){
@@ -59,7 +67,7 @@
   document.querySelectorAll('.ph-side input[type=file]').forEach(inp=>inp.addEventListener('change',async()=>{
     const f=inp.files&&inp.files[0]; inp.value=''; if(!f) return;
     const k=inp.closest('.ph-side').dataset.side;
-    try{ msg('處理照片中…'); const blob=await prepare(f); if(sides[k]) URL.revokeObjectURL(sides[k].url); sides[k]={blob,url:URL.createObjectURL(blob)}; msg(''); }
+    try{ msg('處理照片中…'); const p=await prepare(f); if(sides[k]) URL.revokeObjectURL(sides[k].url); sides[k]={...p,url:URL.createObjectURL(p.blob)}; msg(''); }
     catch(e){ msg(e.message,'warn'); }
     render();
   }));
@@ -67,9 +75,9 @@
   $('#phSend').onclick=async()=>{
     if(busy||!sides.front) return; busy=true; render();
     try{
-      prog(0.1,'上傳正面…'); const fr=await call('/images',{method:'POST',raw:sides.front.blob});
-      let bk=''; if(sides.back){ prog(0.5,'上傳背面…'); bk=(await call('/images',{method:'POST',raw:sides.back.blob})).id; }
-      prog(0.85,'存進批次…'); const r=await call('/items',{method:'POST',body:{front:fr.id,back:bk}});
+      prog(0.1,'上傳正面…'); const fr=await upSide(sides.front);
+      let bk=''; if(sides.back){ prog(0.5,'上傳背面…'); bk=await upSide(sides.back); }
+      prog(0.85,'存進批次…'); const r=await call('/items',{method:'POST',body:{front:fr,back:bk}});
       sent++; clearSides(); prog(null); msg(`第 ${r.item.seq} 張已傳到電腦 ✓ 可以拍下一張`,'ok');
       try{ navigator.vibrate&&navigator.vibrate(120); }catch(e){}
     }catch(e){ prog(null); if(e.status===401||e.status===403||e.status===404) fatal(e); else msg('上傳失敗：'+e.message+'（照片還在，可以再按一次上傳）','warn'); }
