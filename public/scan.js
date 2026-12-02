@@ -22,14 +22,40 @@ function ocrCanvasFrom(img){
   const g=cv.getContext('2d'); g.drawImage(img,0,0,cv.width,cv.height);
   const im=g.getImageData(0,0,cv.width,cv.height), p=im.data;
   for(let i=0;i<p.length;i+=4){ let y=0.299*p[i]+0.587*p[i+1]+0.114*p[i+2]; y=Math.max(0,Math.min(255,(y-128)*1.4+128)); p[i]=p[i+1]=p[i+2]=y; }
+  eraseRules(p,cv.width,cv.height);
   g.putImageData(im,0,0); return cv;
+}
+// 擦掉名片上的分隔線（細長的橫線、直線），避免被辨識成 ——、||| 等亂碼。
+// 只擦「很長又很細」的線；整條色塊（上面可能有白字）不會被擦掉。
+function eraseRules(p,W,H){
+  const dark=new Uint8Array(W*H); for(let i=0;i<W*H;i++) dark[i]=p[i*4]<120?1:0;
+  const T=Math.max(3,Math.round(Math.min(W,H)*0.012));
+  const mark=(long,lenOf,thick)=>{ // long: 1=橫線 0=直線
+    const L=long?W:H, N=long?H:W, minRun=Math.round(L*0.25), m=new Uint8Array(W*H);
+    const at=(a,b)=>long?b*W+a:a*W+b;   // a：沿線方向，b：垂直方向
+    for(let b=0;b<N;b++){ let st=-1;
+      for(let a=0;a<=L;a++){ const d=a<L&&dark[at(a,b)];
+        if(d&&st<0) st=a; else if(!d&&st>=0){ if(a-st>=minRun) for(let x=st;x<a;x++) m[at(x,b)]=1; st=-1; } } }
+    // 線的粗細：沿垂直方向連續被標記的長度，太粗（色塊）就不擦
+    for(let a=0;a<L;a++){ let st=-1;
+      for(let b=0;b<=N;b++){ const d=b<N&&m[at(a,b)];
+        if(d&&st<0) st=b; else if(!d&&st>=0){ if(b-st<=T) for(let y=Math.max(0,st-1);y<Math.min(N,b+1);y++){ const i=at(a,y); p[i*4]=p[i*4+1]=p[i*4+2]=255; } st=-1; } } }
+  };
+  mark(1); mark(0);
+}
+// 整理辨識結果：去掉分隔線變成的符號（——、___、|||、•••），只剩符號的行整行拿掉
+const RULE_CH='\\-_=~—–―─━‐‒|│┃¦‖.。·•●*#／/\\\\';
+function cleanOcrLines(lines){
+  const EDGE='\\-_=~—–―─━‐‒|│┃¦‖•●*', run=new RegExp('['+RULE_CH+']{3,}','g'), edge=new RegExp('^['+EDGE+'\\s]+|['+EDGE+'\\s]+$','g');
+  return lines.map(t=>String(t).replace(run,' ').replace(/\s[|│┃¦]\s/g,'  ').replace(edge,'').replace(/\s{2,}/g,' ').trim())
+    .filter(t=>{ const core=(t.match(/[\p{L}\p{N}]/gu)||[]).length, all=t.replace(/\s/g,'').length; return core>=2&&core/all>=0.4&&!/^[lI1|!¦\s]+$/.test(t); });
 }
 async function ocrSide(blobOrId){
   let blob=blobOrId;
   if(typeof blobOrId==='string'){ const r=await fetch(imgUrl(blobOrId),{credentials:'same-origin'}); if(!r.ok) throw new Error('讀取圖片失敗'); blob=await r.blob(); }
   const img=await loadImageFile(blob);
   const {data}=await ocrRecognize(ocrCanvasFrom(img));
-  return (data.lines&&data.lines.length?data.lines.map(l=>l.text):String(data.text||'').split('\n')).map(s=>s.trim()).filter(Boolean);
+  return cleanOcrLines((data.lines&&data.lines.length?data.lines.map(l=>l.text):String(data.text||'').split('\n')).map(s=>s.trim()).filter(Boolean));
 }
 // 辨識一張暫存名片（正面＋背面），結果只填入空白欄位
 async function ocrItem(item,blobs={}){
@@ -137,6 +163,14 @@ function scanRender(flash){
     const rawBtn=col.querySelector('[data-raw]'); rawBtn.disabled=!s.orig; rawBtn.textContent=s.raw?'改回自動裁切':'改用原圖';
     col.querySelector('[data-shoot]').textContent=scStream?`拍攝${SIDE_NAMES[k]}`:`開相機拍${SIDE_NAMES[k]}`;
   }
+  // 相機畫面：點畫面中央拍攝下一面；拍好正面可直接存檔
+  const want=!f.canvas?'front':!b.canvas?'back':'';
+  $('#scCamShotTxt').textContent=want?`點畫面拍${SIDE_NAMES[want]}`:'正反面都拍好了，點這裡上傳';
+  $('#scCamShot').classList.toggle('done',!want);
+  const bar=$('#scCamBar');
+  bar.classList.toggle('hidden',!f.canvas);
+  $('#scCamBox').classList.toggle('has-bar',!!f.canvas);
+  bar.innerHTML=f.canvas?`<span>${b.canvas?'正反面都拍好了':'正面已拍好，翻面後點畫面拍背面'}</span><button type="button" class="btn pri" data-camsave>${scEdit?'儲存修改':b.canvas?'直接上傳':'直接存檔（不拍背面）'}</button>`:'';
   $('#scSave').textContent=scEdit?'儲存修改':'影像存檔';
   $('#scSave').disabled=!f.canvas;
   $('#scCancel').classList.toggle('hidden',!scEdit&&!f.canvas&&!b.canvas);
@@ -158,8 +192,28 @@ async function scSetImage(k,src,guide){
     if(src instanceof Blob) src=await loadImageFile(src);
     const s=scSides[k]; s.orig=src; s.rot=0; s.raw=false; s.changed=true; s.id=''; s.guide=!!guide;
     scProcess(k); scanRender(); beep();
+    if(scSides.front.canvas&&scSides.back.canvas) askUpload();
   }catch(e){ alertBox(e.message); }
 }
+// 正反面都有影像時詢問是否直接上傳
+function askUpload(){
+  if(document.querySelector('.modal[data-ask-up]')) return;
+  const m=openModal(`<h2>${scEdit?'正反面都好了':'完成掃描？'}</h2><div class="body">${scEdit?`第 ${scEdit.seq} 張的正反面都有影像了，是否直接儲存修改？`:'正反面都有影像了，是否已經完成掃描，直接上傳？'}
+    <div class="ask-prev">${['front','back'].map(k=>`<figure><figcaption>${SIDE_NAMES[k]}</figcaption><img src="${scSides[k].canvas.toDataURL('image/jpeg',0.6)}" alt=""></figure>`).join('')}</div>
+    <p class="muted" style="margin-bottom:0">影像不滿意可以按「還要調整」，重拍、換圖或旋轉後再存檔。</p></div>
+    <div class="foot"><button class="btn" data-n>還要調整</button><button class="btn pri" data-y>${scEdit?'儲存修改':'直接上傳'}</button></div>`,1);
+  m.querySelector('.modal').dataset.askUp='1';
+  m.querySelector('[data-n]').onclick=()=>m.remove();
+  m.querySelector('[data-y]').onclick=()=>{ m.remove(); $('#scSave').click(); };
+}
+function camTap(){
+  if(!scStream||scBusy) return;
+  const k=!scSides.front.canvas?'front':!scSides.back.canvas?'back':'';
+  if(k) scSetImage(k,grabFrame(),true); else askUpload();
+}
+$('#scPreview').addEventListener('click',camTap);
+$('#scCamShot').addEventListener('click',camTap);
+$('#scCamBar').addEventListener('click',e=>{ if(e.target.closest('[data-camsave]')) $('#scSave').click(); });
 document.querySelector('.side-grid').addEventListener('click',e=>{
   const t=e.target.closest('button'); if(!t) return;
   const k=t.closest('.side-col').dataset.side, s=scSides[k];
@@ -348,7 +402,7 @@ $('#scCamOff').onclick=scStopCam;
 async function fixAndCompress(file){ const img=await loadImageFile(file); return compressImage(ImgFix.autoCorrect(img).canvas,...CARD_IMG); }
 
 /* ============ 暫存修改 ============ */
-let rvBatch='', rvItems=[], rvCur=null, rvDirty=false;
+let rvBatch='', rvItems=[], rvCur=null, rvDirty=false, rvOcrEdit=null;
 TAB_HOOKS.review={ enter(arg){ reviewEnter(arg); }, leave(){ rvAutoSave(); } };
 
 async function reviewEnter(arg){
@@ -379,28 +433,29 @@ $('#rvList').addEventListener('click',async e=>{ const b=e.target.closest('[data
 function rvForm(){ return $('#rvForm'); }
 let rvMode=lsGet('crm_rv_mode')==='full'?'full':'map', rvPick='';
 function rvOpen(id){
-  if(!rvCur||rvCur.id!==id) rvDirty=false;
+  if(!rvCur||rvCur.id!==id){ rvDirty=false; rvOcrEdit=null; }
   rvCur=rvItems.find(i=>i.id===id)||null; rvPick=''; rvRenderList();
   const ed=$('#rvEditor');
   if(!rvCur){ ed.innerHTML='<p class="muted">這個批號還沒有名片。</p>'; return; }
   const it=rvCur, idx=rvItems.indexOf(it), saved=it.status==='saved';
   const d={created:today(),...it.data};
-  // 辨識出的每一行，並標出系統猜測的欄位（正面在前、背面在後）
-  const lines=it.ocr?CardGuess.guessFields([...(it.ocr.front||[]),...(it.ocr.back||[])]).lines.map(l=>({t:l.text,f:l.field})):[];
+  // 辨識出的每一行（正面在前、背面在後），可手動修改；並標出系統猜測的欄位
+  const lines=rvLines(it);
   ed.innerHTML=`<div class="rv-head"><h3 class="h" style="margin:0">批號 ${esc(it.batch_id)}　第 ${it.seq} 張 ${saved?`<span class="tag ok">已存檔為客戶 ${esc(it.card_id)}</span>`:''}</h3>
       <span class="spacer"></span><button class="btn sm" data-nav="-1" ${idx<=0?'disabled':''}>‹ 上一筆</button><button class="btn sm" data-nav="1" ${idx>=rvItems.length-1?'disabled':''}>下一筆 ›</button></div>
     <div class="rv-imgs">${[['front','正面'],['back','背面']].map(([k,l])=>`<div><div class="muted">${l}</div>${it[k]?`<img src="${imgUrl(it[k])}" alt="${l}" data-zoom="${esc(it[k])}" data-zt="${l}">`:'<div class="ph">無</div>'}
       ${saved?'':`<button class="btn sm" data-replace="${k}">${it[k]?'更換':'上傳'}${l}</button>`}</div>`).join('')}</div>
     ${saved?`<div class="ok-box">這張已存成客戶名片。<a href="#" data-open="${esc(it.card_id)}">開啟客戶名片 ${esc(it.card_id)}</a></div>`:`
     ${lines.length?`<div class="rv-modes"><button type="button" class="btn sm ${rvMode==='map'?'pri':''}" data-mode="map">欄位辨識</button><button type="button" class="btn sm ${rvMode==='full'?'pri':''}" data-mode="full">全文字</button>
-      <span class="muted">${rvMode==='map'?'每一行選擇要放到哪個欄位':'左邊是名片上辨識到的全部文字，可複製到右邊欄位'}</span></div>`
+      <span class="muted">${rvMode==='map'?'每一行選擇要放到哪個欄位；辨識錯的字可以直接在框裡修改':'左邊是辨識到的全部文字，可直接修改，再複製到右邊欄位'}</span>
+      <span class="spacer"></span><button type="button" class="btn sm" data-ocr>重新辨識</button></div>`
       :`<p class="muted">${it.ocr?'沒有辨識到文字，請直接在下方輸入。':'尚未辨識。'} <button class="btn sm" data-ocr>${it.ocr?'重新辨識':'立即辨識'}</button></p>`}
     <div class="${lines.length&&rvMode==='full'?'rv-split':''}">
-    ${!lines.length?'':rvMode==='map'?`<div class="rv-lines">${lines.map((l,i)=>`<div class="ocr-line ${l.f?'used':''}"><span class="txt">${esc(l.t)}</span>
+    ${!lines.length?'':rvMode==='map'?`<div class="rv-lines">${lines.map((l,i)=>`${i===0||l.side!==lines[i-1].side?`<div class="ft-side">${l.side==='front'?'正面':'背面'}</div>`:''}<div class="ocr-line ${l.f?'used':''}"><input type="text" class="ln-in" data-side="${l.side}" data-i="${l.i}" value="${esc(l.t)}" title="可直接修改辨識錯的字">
       <select data-li="${i}">${MAP_FIELDS.map(([k,v])=>`<option value="${k}" ${k===l.f?'selected':''}>${v}</option>`).join('')}</select></div>`).join('')}</div>`
-      :`<div class="rv-full"><div class="ft-hint">點一行文字（變藍色），再點右邊的欄位就會填入。也可以只選取一部分文字複製貼上，或直接拖曳到欄位。</div>
-        ${[['front','正面'],['back','背面']].filter(([k])=>(it.ocr[k]||[]).length).map(([k,l])=>`<div class="ft-side">${l}</div>${it.ocr[k].map(t=>`<div class="ft-line" draggable="true" data-ft="${esc(t)}"><span class="ft-t">${esc(t)}</span><button type="button" class="ft-copy" data-copy="${esc(t)}" title="複製這一行">複製</button></div>`).join('')}`).join('')}
-        <textarea class="ft-all" rows="4" readonly title="全部文字，可自由選取">${esc([...(it.ocr.front||[]),...(it.ocr.back||[])].join('\n'))}</textarea></div>`}
+      :`<div class="rv-full"><div class="ft-hint">文字框可直接修改。按「選取」（變藍色）再點右邊的欄位就會填入；也可以按「複製」，或用左邊的 ⋮⋮ 拖曳到欄位。</div>
+        ${lines.map((l,i)=>`${i===0||l.side!==lines[i-1].side?`<div class="ft-side">${l.side==='front'?'正面':'背面'}</div>`:''}<div class="ft-line" data-li="${i}"><span class="ft-drag" draggable="true" title="拖曳到欄位">⋮⋮</span><input type="text" class="ln-in" data-side="${l.side}" data-i="${l.i}" value="${esc(l.t)}"><button type="button" class="ft-copy" data-pickln="${i}" title="選取後再點右邊欄位">選取</button><button type="button" class="ft-copy" data-copy="${i}" title="複製這一行">複製</button></div>`).join('')}
+        <textarea class="ft-all" rows="4" readonly title="全部文字，可自由選取">${esc(lines.map(l=>l.t).join('\n'))}</textarea></div>`}
     <form id="rvForm"><h3 class="h">客戶資料</h3><div class="grid">${fieldInputs(d,{idHint:'留空自動編號',sfx:'Rv'})}</div>
       <div class="err" id="rvErr"></div><div id="rvDup"></div>
       <div class="toolbar" style="margin-top:12px">
@@ -412,9 +467,10 @@ function rvOpen(id){
       </div></form></div>`}`;
   if(!saved){
     const fm=rvForm();
-    ed.querySelectorAll('[data-li]').forEach(s=>s.onchange=()=>{
+    ed.querySelectorAll('select[data-li]').forEach(s=>s.onchange=()=>{
       const k=s.value; s.closest('.ocr-line').classList.toggle('used',!!k); if(!k) return;
       const el=fm.elements[k], val=cleanFor(k,lines[+s.dataset.li].t);
+      if(!val) return;
       if(k==='note'&&el.value) el.value+='\n'+val; else el.value=val;
       rvDirty=true; rvDupCheck();
     });
@@ -427,25 +483,36 @@ function rvOpen(id){
       rvPick=''; ed.querySelectorAll('.ft-line.on').forEach(x=>x.classList.remove('on'));
       el.dispatchEvent(new Event('input',{bubbles:true})); el.classList.add('flash'); setTimeout(()=>el.classList.remove('flash'),600);
     });
-    ed.querySelectorAll('.ft-line').forEach(l=>l.addEventListener('dragstart',e=>e.dataTransfer.setData('text/plain',l.dataset.ft)));
+    ed.querySelectorAll('.ft-drag').forEach(h=>h.addEventListener('dragstart',e=>e.dataTransfer.setData('text/plain',lines[+h.parentElement.dataset.li].t)));
+    // 手動修改辨識文字：存回這張暫存名片的辨識結果（切換或「暫存修改」時一起儲存）
+    ed.querySelectorAll('.ln-in').forEach(inp=>inp.addEventListener('input',()=>{
+      const v=inp.value, side=inp.dataset.side, i=+inp.dataset.i;
+      lines.forEach(l=>{ if(l.side===side&&l.i===i) l.t=v; });
+      const o=rvOcrEdit||(rvOcrEdit={front:[...(it.ocr.front||[])],back:[...(it.ocr.back||[])]}); o[side][i]=v;
+      const all=ed.querySelector('.ft-all'); if(all) all.value=lines.map(l=>l.t).join('\n');
+      rvDirty=true; $('#rvSaveState').textContent='尚未儲存';
+    }));
     fm.addEventListener('submit',e=>{ e.preventDefault(); rvSave(fm.querySelector('[type=submit]')); });
     rvDupCheck();
   }
 }
 function rvDupCheck(){ const fm=rvForm(); if(fm) $('#rvDup').innerHTML=dupHtml(dupHits(readForm(fm))); }
 $('#rvEditor').addEventListener('click',async e=>{
-  const t=e.target.closest('[data-nav],[data-zoom],[data-replace],[data-ocr],[data-discard],[data-draft],[data-open],[data-mode],[data-copy],.ft-line'); if(!t||!rvCur) return;
+  const t=e.target.closest('[data-nav],[data-zoom],[data-replace],[data-ocr],[data-discard],[data-draft],[data-open],[data-mode],[data-copy],[data-pickln]'); if(!t||!rvCur) return;
   if(t.dataset.mode){ if(t.dataset.mode===rvMode) return; await rvAutoSave(); rvMode=t.dataset.mode; lsSet('crm_rv_mode',rvMode); rvOpen(rvCur.id); }
-  else if(t.dataset.copy!==undefined){ try{ await navigator.clipboard.writeText(t.dataset.copy); toast('已複製：'+t.dataset.copy); }catch(x){ toast('無法複製，請手動選取文字'); } }
-  else if(t.classList.contains('ft-line')){ if(getSelection().toString()) return; const on=!t.classList.contains('on');
-    $('#rvEditor').querySelectorAll('.ft-line.on').forEach(x=>x.classList.remove('on')); if(on){ t.classList.add('on'); rvPick=t.dataset.ft; toast('再點右邊要填入的欄位'); } else rvPick=''; }
+  else if(t.dataset.copy!==undefined){ const v=lineText(t); try{ await navigator.clipboard.writeText(v); toast('已複製：'+v); }catch(x){ toast('無法複製，請手動選取文字'); } }
+  else if(t.dataset.pickln!==undefined){ const row=t.closest('.ft-line'), on=!row.classList.contains('on');
+    $('#rvEditor').querySelectorAll('.ft-line.on').forEach(x=>x.classList.remove('on')); if(on){ row.classList.add('on'); rvPick=lineText(t); toast('再點右邊要填入的欄位'); } else rvPick=''; }
   else if(t.dataset.nav){ const i=rvItems.indexOf(rvCur)+ +t.dataset.nav; if(rvItems[i]){ await rvAutoSave(); rvOpen(rvItems[i].id); } }
   else if(t.dataset.zoom) lightbox(t.dataset.zoom,t.dataset.zt);
   else if(t.dataset.open){ e.preventDefault(); viewCard(t.dataset.open); }
   else if(t.dataset.replace){ const side=t.dataset.replace, f=(await pickFile(false))[0]; if(!f) return;
     busy(t,async()=>{ await rvAutoSave(); const id=await uploadImage(await fixAndCompress(f));
       const r=await api('scan/items/'+encodeURIComponent(rvCur.id),{method:'PUT',body:{[side]:id}}); rvReplace(r.item); rvOpen(r.item.id); toast('已更換'); }); }
-  else if(t.dataset.ocr!==undefined) busy(t,async()=>{ await rvAutoSave(); t.textContent='辨識中…（第一次需下載字庫）'; const it=await ocrItem(rvCur); rvReplace(it); rvOpen(it.id); toast('辨識完成，已填入空白欄位'); });
+  else if(t.dataset.ocr!==undefined){
+    const go=()=>busy(t,async()=>{ await rvAutoSave(); t.textContent='辨識中…（第一次需下載字庫）'; const it=await ocrItem(rvCur); rvReplace(it); rvOpen(it.id); toast('辨識完成，已填入空白欄位'); });
+    if(rvCur.ocr&&rvCur.ocr.edited) confirmBox('重新辨識會用新的辨識結果取代你手動修改過的辨識文字（右邊已填的欄位不會被改掉）。確定要重新辨識？',go,'重新辨識'); else go();
+  }
   else if(t.dataset.draft!==undefined) busy(t,async()=>{ rvDirty=true; await rvAutoSave(true); toast('已暫存'); });
   else if(t.dataset.discard!==undefined) confirmBox(`確定捨棄第 ${rvCur.seq} 張名片？\n捨棄後圖片會一併刪除，無法復原。`,()=>busy(null,async()=>{
     const cur=rvCur; await api('scan/items/'+encodeURIComponent(cur.id),{method:'DELETE'});
@@ -454,11 +521,23 @@ $('#rvEditor').addEventListener('click',async e=>{
     rvOpen(next?next.id:null); toast('已捨棄');
   }),'確定捨棄');
 });
+// 這張名片的辨識行：{side, i（在該面辨識結果中的位置）, t 文字, f 系統猜的欄位}
+function rvLines(it){
+  if(!it.ocr) return [];
+  const src=[...(it.ocr.front||[]).map((t,i)=>({side:'front',i,t})),...(it.ocr.back||[]).map((t,i)=>({side:'back',i,t}))];
+  const guess=CardGuess.guessFields(src.map(l=>l.t)).lines, key=x=>String(x).replace(/\s/g,'').toLowerCase(), used=new Set();
+  return src.filter(l=>String(l.t).trim()).map(l=>{ const k=key(l.t); let f='';
+    const gi=guess.findIndex((g,j)=>!used.has(j)&&(key(g.text)===k||(k&&key(g.text).length>=2&&k.includes(key(g.text)))));
+    if(gi>=0){ used.add(gi); f=guess[gi].field; }
+    return {...l,f}; });
+}
+function lineText(btn){ const inp=btn.closest('.ft-line,.ocr-line').querySelector('.ln-in'); return inp?inp.value.trim():''; }
 function rvReplace(it){ const i=rvItems.findIndex(x=>x.id===it.id); if(i>=0) rvItems[i]=it; if(rvCur&&rvCur.id===it.id) rvCur=it; }
 async function rvAutoSave(throwErr){
   const fm=rvForm(); if(!rvDirty||!fm||!rvCur||rvCur.status!=='pending') return;
-  const d=readForm(fm), cur=rvCur;
-  try{ const r=await api('scan/items/'+encodeURIComponent(cur.id),{method:'PUT',body:{data:d,_v:cur._v}}); rvReplace(r.item); rvDirty=false;
+  const d=readForm(fm), cur=rvCur, body={data:d,_v:cur._v};
+  if(rvOcrEdit){ body.ocr={...cur.ocr,front:rvOcrEdit.front.map(x=>x.trim()),back:rvOcrEdit.back.map(x=>x.trim()),edited:true}; }
+  try{ const r=await api('scan/items/'+encodeURIComponent(cur.id),{method:'PUT',body}); rvReplace(r.item); rvDirty=false; rvOcrEdit=null;
     const st=$('#rvSaveState'); if(st&&rvCur===r.item) st.textContent='已暫存 '+new Date().toLocaleTimeString('zh-TW',{hour12:false}); rvRenderList(); }
   catch(e){ if(throwErr) throw e; toast('暫存失敗：'+e.message); }
 }

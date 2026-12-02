@@ -184,6 +184,12 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
   r = await call(ED, 'scan/items/' + it1.id, 'PUT', { guess: { name: '辨識姓名', company: '辨識公司' + uniq }, ocr: { front: ['a'], back: [] } });
   ok(r.data.item.data.name === '手改姓名' && r.data.item.data.company === '辨識公司' + uniq && r.data.item.ocr.front[0] === 'a', '背景辨識只填空白欄位，不蓋掉手動修改');
   ok((await call(ED, 'scan/items/' + it1.id, 'PUT', { data: { name: 'x' }, _v: 1 })).status === 409, '暫存修改版本衝突被擋');
+  {
+    const cur = (await call(ED, 'scan/batches/' + bid)).data.items.find(i => i.id === it1.id);
+    r = await call(ED, 'scan/items/' + it1.id, 'PUT', { data: cur.data, _v: cur._v, ocr: { front: ['手改辨識文字'], back: [], edited: true } });
+    ok(r.status === 200 && r.data.item.ocr.front[0] === '手改辨識文字' && r.data.item.ocr.edited === true, '手動修改的辨識文字可暫存');
+    ok((await call(ED, 'scan/items/' + it1.id, 'PUT', { ocr: { front: ['x'.repeat(50000)], back: [] } })).status === 400, '辨識文字過長被拒（不會存成壞掉的資料）');
+  }
   r = await call(ED, 'scan/batches/' + bid);
   ok(r.data.items.length === 2, '依批號讀出 2 張');
   ok((await call(ED, `scan/items/${it1.id}/save`, 'POST', { data: { title: '只有職稱' } })).status === 400, '存檔時公司/姓名都空被拒');
