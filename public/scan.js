@@ -60,7 +60,12 @@ function setThumbState(id,state,item){
 const OCR_ST={wait:'等待辨識',run:'辨識中…',done:'已辨識 ✓',fail:'辨識失敗（可到暫存修改重試）'};
 
 /* ============ 掃描暫存 ============ */
-let scBatch='', scPhase='front', scItem=null, scStream=null, scBusy=false, scSelToken=0;
+// 左欄正面、右欄背面。拍攝或選檔後在瀏覽器做基本校正（轉正、裁成名片大小、橫式、亮度），
+// 按「影像存檔」才上傳並建立暫存名片；點下方縮圖可重新編輯或刪除。
+let scBatch='', scStream=null, scBusy=false, scSelToken=0, scEdit=null;
+const SIDE_NAMES={front:'正面',back:'背面'};
+const blankSide=()=>({orig:null,rot:0,raw:false,canvas:null,cropped:false,id:'',changed:false,guide:false});
+let scSides={front:blankSide(),back:blankSide()};
 TAB_HOOKS.scan={ enter(){ scanEnter(); }, leave(){ scStopCam(); } };
 
 async function scanEnter(){
@@ -70,7 +75,7 @@ async function scanEnter(){
   await scanSelect(v);
 }
 async function scanSelect(id){
-  if(id!==scBatch){ scPhase='front'; scItem=null; }
+  if(id!==scBatch) scResetSides();
   scBatch=id||''; if(scBatch) lsSet(LAST_BATCH_KEY,scBatch);
   $('#scanNoBatch').classList.toggle('hidden',!!scBatch); $('#scanWork').classList.toggle('hidden',!scBatch);
   if(!scBatch) return;
@@ -82,27 +87,12 @@ async function scanSelect(id){
     r.items.forEach(it=>{ thumbInfo[it.id]=thumbInfo[it.id]||{item:it,state:it.ocr?'done':''}; addThumb(it); });
     scanCount(r.items.length);
   }catch(e){ alertBox(e.message); }
-  scanPrompt();
+  scanRender();
 }
 function scanCount(n){
   $('#scanCount').textContent=`（${n} 張）`;
   const b=scanBatches.find(x=>x.id===scBatch), o=[...$('#scanBatchSel').options].find(x=>x.value===scBatch);
   if(b&&o&&b.total!==n){ b.pending=(b.pending||0)+(n-(b.total||0)); b.total=n; o.textContent=batchLabel(b); }
-}
-function nextNo(){ return scPhase==='back'&&scItem?scItem.seq:$('#scanThumbs').children.length+1; }
-function scanPrompt(flash){
-  const p=$('#scanPrompt'), n=nextNo();
-  p.classList.toggle('back',scPhase==='back');
-  p.innerHTML=(flash?`<div class="done-msg">✅ ${esc(flash)}</div>`:'')+
-    (scPhase==='front'?`<div class="big">第 ${n} 張名片：請放上名片，拍攝或選擇【正面】</div>`
-      :`<div class="big">第 ${n} 張名片：請翻面，拍攝或選擇【背面】</div><div class="muted">正面已上傳。如果這張名片背面是空白的，按「這張沒有背面，下一張」。</div>`);
-  $('#scNoBack').classList.toggle('hidden',scPhase!=='back');
-  $('#scRedoFront').classList.toggle('hidden',scPhase!=='back');
-  renderScanCur();
-  if(flash){ p.classList.remove('pulse'); void p.offsetWidth; p.classList.add('pulse'); }
-}
-function renderScanCur(){
-  $('#scanCur').innerHTML=scPhase==='back'&&scItem?`<div class="cur-box"><div><div class="muted">正面</div><img src="${imgUrl(scItem.front)}" alt="正面"></div><div><div class="muted">背面</div><div class="ph">等待上傳…</div></div></div>`:'';
 }
 function beep(){
   try{ const A=window.AudioContext||window.webkitAudioContext; const a=new A(), o=a.createOscillator(), g=a.createGain();
@@ -111,104 +101,180 @@ function beep(){
 }
 function addThumb(it){
   const info=thumbInfo[it.id]||(thumbInfo[it.id]={item:it,state:''});
-  const old=document.querySelector(`#scanThumbs [data-it="${CSS.escape(it.id)}"]`); if(old) old.remove();
-  const d=document.createElement('div'); d.className='thumb'; d.dataset.it=it.id;
+  const old=document.querySelector(`#scanThumbs [data-it="${CSS.escape(it.id)}"]`);
+  const d=document.createElement('div'); d.className='thumb'+(scEdit&&scEdit.id===it.id?' editing':''); d.dataset.it=it.id;
   const nm=it.data&&(it.data.name||it.data.company)||'';
-  d.innerHTML=`<div class="no">#${it.seq}</div><img src="${imgUrl(it.front)}" alt="" loading="lazy">${it.back?`<img src="${imgUrl(it.back)}" alt="" loading="lazy">`:'<div class="nob">無背面</div>'}
-    <div class="st">${it.status==='saved'?'已存檔 '+esc(it.card_id):(OCR_ST[info.state]||'')}</div>${nm?`<div class="nm">${esc(nm)}</div>`:''}`;
-  $('#scanThumbs').prepend(d);
+  d.innerHTML=`<div class="no">#${it.seq}${it.status==='pending'?' <span class="muted">點一下可編輯</span>':''}</div><img src="${imgUrl(it.front)}" alt="" loading="lazy">${it.back?`<img src="${imgUrl(it.back)}" alt="" loading="lazy">`:'<div class="nob">無背面</div>'}
+    <div class="st">${it.status==='saved'?'已存為客戶 '+esc(it.card_id):(OCR_ST[info.state]||'')}</div>${nm?`<div class="nm">${esc(nm)}</div>`:''}`;
+  if(old) old.replaceWith(d); else $('#scanThumbs').prepend(d);
 }
 function setUpProg(p,msg){ const b=$('#scUpProg'); if(p===null){b.classList.add('hidden');return;} b.classList.remove('hidden'); b.firstElementChild.style.width=Math.round(p*100)+'%'; b.lastElementChild.textContent=msg; }
 
-// 一張影像進來（相機或檔案）
-async function scanTake(src){
-  if(scBusy) return; if(!scBatch){ alertBox('請先開始新批次'); return; }
+/* ---- 左右兩欄 ---- */
+function scResetSides(){ scSides={front:blankSide(),back:blankSide()}; scEdit=null; }
+function nextNo(){ if(scEdit) return scEdit.seq; let m=0; Object.values(thumbInfo).forEach(t=>{ if(t.item.batch_id===scBatch&&document.querySelector(`#scanThumbs [data-it="${CSS.escape(t.item.id)}"]`)) m=Math.max(m,t.item.seq); }); return m+1; }
+function scanRender(flash){
+  const f=scSides.front, b=scSides.back;
+  const p=$('#scanPrompt');
+  p.innerHTML=(flash?`<div class="done-msg">✅ ${esc(flash)}</div>`:'')+
+    (scEdit?`<div class="big">正在編輯第 ${scEdit.seq} 張的影像</div><div class="muted">可重拍、換圖或旋轉，改好按「儲存修改」；不要這張可按「刪除這張」。</div>`
+      :`<div class="big">第 ${nextNo()} 張名片</div><div class="muted">${!f.canvas?'先拍攝或選擇左邊的【正面】':!b.canvas?'接著翻面，拍攝或選擇右邊的【背面】；沒有背面可直接按「影像存檔」':'正反面都好了，請按「影像存檔」'}</div>`);
+  p.classList.toggle('editing',!!scEdit);
+  if(flash){ p.classList.remove('pulse'); void p.offsetWidth; p.classList.add('pulse'); }
+  for(const k of ['front','back']){
+    const s=scSides[k], col=$(`.side-col[data-side="${k}"]`);
+    col.classList.toggle('next',!scEdit&&(k==='front'?!f.canvas:(f.canvas&&!b.canvas)));
+    const pv=col.querySelector('.side-prev'); pv.innerHTML='';
+    if(s.canvas){ const c=s.canvas; c.className='prev-img'; pv.appendChild(c); }
+    else pv.innerHTML=`<div class="ph">${k==='front'?'尚未有正面影像':'尚未有背面影像（可留空）'}</div>`;
+    col.querySelector('.side-note').textContent=!s.canvas?'':s.raw?'使用原圖':s.cropped?'已自動轉正、裁成名片大小並校正亮度':'未偵測到明確的名片邊緣，已校正亮度（可旋轉或換圖）';
+    col.querySelectorAll('[data-rot],[data-clear]').forEach(x=>x.disabled=!s.canvas);
+    const rawBtn=col.querySelector('[data-raw]'); rawBtn.disabled=!s.orig; rawBtn.textContent=s.raw?'改回自動裁切':'改用原圖';
+    col.querySelector('[data-shoot]').textContent=scStream?`拍攝${SIDE_NAMES[k]}`:`開相機拍${SIDE_NAMES[k]}`;
+  }
+  $('#scSave').textContent=scEdit?'儲存修改':'影像存檔';
+  $('#scSave').disabled=!f.canvas;
+  $('#scCancel').classList.toggle('hidden',!scEdit&&!f.canvas&&!b.canvas);
+  $('#scCancel').textContent=scEdit?'取消編輯':'清除重來';
+  $('#scDel').classList.toggle('hidden',!scEdit);
+  document.querySelectorAll('#scanThumbs .thumb').forEach(t=>t.classList.toggle('editing',!!scEdit&&t.dataset.it===scEdit.id));
+}
+// 依目前設定（自動校正/原圖、旋轉角度）重新產生欄位影像
+function scProcess(k){
+  const s=scSides[k]; if(!s.orig){ s.canvas=null; return; }
+  let c, cropped=false;
+  if(s.raw) c=ImgFix.toCanvas(s.orig);
+  else { const r=ImgFix.autoCorrect(s.orig,{guide:s.guide}); c=r.canvas; cropped=r.cropped; }
+  s.canvas=ImgFix.rotateCanvas(c,s.rot); s.cropped=cropped;
+}
+async function scSetImage(k,src,guide){
+  if(!scBatch){ alertBox('請先開始新批次'); return; }
+  try{
+    if(src instanceof Blob) src=await loadImageFile(src);
+    const s=scSides[k]; s.orig=src; s.rot=0; s.raw=false; s.changed=true; s.id=''; s.guide=!!guide;
+    scProcess(k); scanRender(); beep();
+  }catch(e){ alertBox(e.message); }
+}
+document.querySelector('.side-grid').addEventListener('click',e=>{
+  const t=e.target.closest('button'); if(!t) return;
+  const k=t.closest('.side-col').dataset.side, s=scSides[k];
+  if(t.dataset.shoot!==undefined){ if(scStream) scSetImage(k,grabFrame(),true); else scStartCam(); }
+  else if(t.dataset.pick!==undefined) pickFile(false).then(f=>{ if(f[0]) scSetImage(k,f[0]); });
+  else if(t.dataset.rot!==undefined){ s.rot=(s.rot+90)%360; s.changed=true; scProcess(k); scanRender(); }
+  else if(t.dataset.raw!==undefined){ s.raw=!s.raw; s.changed=true; scProcess(k); scanRender(); }
+  else if(t.dataset.clear!==undefined){ scSides[k]=blankSide(); if(scEdit) scSides[k].changed=true; scanRender(); }
+});
+// 影像存檔／儲存修改
+$('#scSave').onclick=()=>{ if(scBusy) return; scBusy=true; scSaveImages().finally(()=>{ scBusy=false; setUpProg(null); }); };
+async function sideBlob(k){ const s=scSides[k]; return s.canvas?await compressImage(s.canvas,...CARD_IMG):null; }
+async function scSaveImages(){
+  const f=scSides.front, b=scSides.back;
+  if(!f.canvas){ alertBox('請先拍攝或選擇正面'); return; }
+  try{
+    setUpProg(0.2,'壓縮影像…');
+    const blobs={}, ids={};
+    for(const k of ['front','back']){
+      const s=scSides[k];
+      if(s.canvas&&(s.changed||!s.id)){ blobs[k]=await sideBlob(k); setUpProg(k==='front'?0.45:0.75,`上傳${SIDE_NAMES[k]}…`); ids[k]=await uploadImage(blobs[k]); }
+      else ids[k]=s.canvas?s.id:'';
+    }
+    if(scEdit){
+      const r=await api('scan/items/'+encodeURIComponent(scEdit.id),{method:'PUT',body:{front:ids.front,back:ids.back}});
+      thumbInfo[r.item.id]={item:r.item,state:thumbInfo[r.item.id]?.state||''};
+      const changed=blobs.front||blobs.back; const seq=scEdit.seq;
+      scResetSides(); addThumb(r.item);
+      if(changed) enqueueOcr(r.item,blobs);
+      scanRender(`第 ${seq} 張影像已更新`); toast('已儲存修改');
+    }else{
+      const r=await api('scan/batches/'+encodeURIComponent(scBatch)+'/items',{method:'POST',body:{front:ids.front,back:ids.back}});
+      thumbInfo[r.item.id]={item:r.item,state:'wait'}; addThumb(r.item); scanCount($('#scanThumbs').children.length);
+      enqueueOcr(r.item,blobs);
+      scResetSides(); scanRender(`第 ${r.item.seq} 張影像已存檔！請放上下一張名片`); beep();
+    }
+  }catch(e){ alertBox('存檔失敗：'+e.message); }
+}
+$('#scCancel').onclick=()=>{ scResetSides(); scanRender(); };
+$('#scDel').onclick=()=>{ if(!scEdit) return; const it=scEdit;
+  confirmBox(`確定刪除第 ${it.seq} 張的暫存影像？刪除後無法復原。`,()=>busy(null,async()=>{
+    await api('scan/items/'+encodeURIComponent(it.id),{method:'DELETE'});
+    const el=document.querySelector(`#scanThumbs [data-it="${CSS.escape(it.id)}"]`); if(el) el.remove();
+    delete thumbInfo[it.id]; scResetSides(); scanCount($('#scanThumbs').children.length); scanRender(); toast('已刪除');
+  }),'確定刪除'); };
+// 點縮圖：待修改的載入兩欄重新編輯；已存成客戶的開啟客戶名片
+$('#scanThumbs').addEventListener('click',async e=>{
+  const t=e.target.closest('[data-it]'); if(!t||scBusy) return;
+  const it=(thumbInfo[t.dataset.it]||{}).item; if(!it) return;
+  if(it.status==='saved'){ viewCard(it.card_id); return; }
   scBusy=true;
   try{
-    setUpProg(0.3,'壓縮圖片…');
-    const blob=await compressImage(src,...CARD_IMG);
-    setUpProg(0.6,'上傳中…');
-    const id=await uploadImage(blob);
-    if(scPhase==='front'){
-      const r=await api('scan/batches/'+encodeURIComponent(scBatch)+'/items',{method:'POST',body:{front:id}});
-      scItem=r.item; scItem._blobs={front:blob};
-      if($('#scanHasBack').checked){ scPhase='back'; setUpProg(null); scanPrompt(); beep(); }
-      else finishCard();
-    }else{
-      const r=await api('scan/items/'+encodeURIComponent(scItem.id),{method:'PUT',body:{back:id}});
-      const blobs={...(scItem._blobs||{}),back:blob}; scItem=r.item; scItem._blobs=blobs;
-      finishCard();
-    }
-  }catch(e){ alertBox('上傳失敗：'+e.message); }
+    setUpProg(0.5,'載入影像…');
+    const load=async id=>{ const r=await fetch(imgUrl(id),{credentials:'same-origin'}); if(!r.ok) throw new Error('讀取圖片失敗'); return loadImageFile(await r.blob()); };
+    const sides={front:blankSide(),back:blankSide()};
+    for(const k of ['front','back']) if(it[k]){ const img=await load(it[k]); Object.assign(sides[k],{orig:img,raw:true,id:it[k],canvas:ImgFix.toCanvas(img)}); }
+    scSides=sides; scEdit=it; scanRender(); $('#scanPrompt').scrollIntoView({behavior:'smooth',block:'start'});
+  }catch(e){ alertBox(e.message); }
   finally{ scBusy=false; setUpProg(null); }
-}
-function finishCard(){
-  const it=scItem; scItem=null; scPhase='front';
-  thumbInfo[it.id]={item:it,state:'wait'}; addThumb(it); scanCount($('#scanThumbs').children.length);
-  enqueueOcr(it,it._blobs||{});
-  scanPrompt(`第 ${it.seq} 張完成！請放上下一張名片`); beep();
-}
+});
 $('#scanBatchSel').onchange=e=>scanSelect(e.target.value);
 $('#btnNewBatch').onclick=e=>busy(e.target,async()=>{
   const r=await api('scan/batches',{method:'POST',body:{}});
   await loadBatches(); fillBatchSelect($('#scanBatchSel'),r.batch.id); await scanSelect(r.batch.id); toast('新批號 '+r.batch.id);
 });
-$('#scanHasBack').onchange=()=>{ if(!$('#scanHasBack').checked && scPhase==='back') finishCard(); else scanPrompt(); };
-$('#scNoBack').onclick=()=>{ if(scPhase==='back'&&scItem) finishCard(); };
-$('#scRedoFront').onclick=()=>pickOrShoot(async src=>{
-  if(!scItem) return;
-  await busy($('#scRedoFront'),async()=>{ const blob=await compressImage(src,...CARD_IMG), id=await uploadImage(blob);
-    const r=await api('scan/items/'+encodeURIComponent(scItem.id),{method:'PUT',body:{front:id}}); scItem=r.item; scItem._blobs={front:blob}; renderScanCur(); toast('已更換正面'); });
-});
-function pickOrShoot(fn){ if(scStream){ fn(grabFrame()); } else pickFile(false).then(f=>{ if(f[0]) fn(f[0]); }); }
 $('#btnGoReview').onclick=()=>{ if(scBatch) lsSet(LAST_BATCH_KEY,scBatch); switchTab('review/'+scBatch); };
-$('#scFile').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f) scanTake(f); };
 
-// 相機：拍完不關閉，方便連續拍下一張
-$('#scCam').onclick=async()=>{
-  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ $('#scFile').setAttribute('capture','environment'); $('#scFile').click(); return; }
+/* ---- 相機（橫式畫面，拍下的範圍就是畫面上看到的範圍） ---- */
+const CAM_RATIO=16/9;
+async function scStartCam(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ alertBox('這個瀏覽器無法開啟相機，請改用「選擇圖片檔」（手機選檔時也可以直接拍照）。'); return; }
   try{
-    scStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
-    const v=$('#scVideo'); v.srcObject=scStream; await v.play(); v.classList.remove('hidden');
-    $('#scShot').classList.remove('hidden'); $('#scCamOff').classList.remove('hidden'); $('#scCam').classList.add('hidden');
+    scStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},aspectRatio:{ideal:CAM_RATIO}},audio:false});
+    const v=$('#scVideo'); v.srcObject=scStream; await v.play();
+    $('#scCamBox').classList.remove('hidden'); $('#scCamOff').classList.remove('hidden'); $('#scCam').classList.add('hidden');
+    scanRender();
   }catch(e){ alertBox('無法開啟相機：'+(e.name==='NotAllowedError'?'請允許瀏覽器使用相機':e.message)+'\n也可以改用「選擇圖片檔」。'); }
-};
-function grabFrame(){ const v=$('#scVideo'), c=document.createElement('canvas'); c.width=v.videoWidth; c.height=v.videoHeight; c.getContext('2d').drawImage(v,0,0); return c; }
-function scStopCam(){ if(scStream){scStream.getTracks().forEach(t=>t.stop());scStream=null;} $('#scVideo').classList.add('hidden');
-  $('#scShot').classList.add('hidden'); $('#scCamOff').classList.add('hidden'); $('#scCam').classList.remove('hidden'); }
+}
+function grabFrame(){
+  const v=$('#scVideo'), vw=v.videoWidth, vh=v.videoHeight;
+  let sx=0,sy=0,sw=vw,sh=vh;                      // 只取畫面上看得到的橫式範圍（直拿手機時裁掉上下）
+  if(vw/vh>CAM_RATIO){ sw=Math.round(vh*CAM_RATIO); sx=(vw-sw)/2; } else { sh=Math.round(vw/CAM_RATIO); sy=(vh-sh)/2; }
+  const c=document.createElement('canvas'); c.width=sw; c.height=sh; c.getContext('2d').drawImage(v,sx,sy,sw,sh,0,0,sw,sh); return c;
+}
+function scStopCam(){ if(scStream){scStream.getTracks().forEach(t=>t.stop());scStream=null;}
+  $('#scCamBox').classList.add('hidden'); $('#scCamOff').classList.add('hidden'); $('#scCam').classList.remove('hidden');
+  if(curTab==='scan') scanRender(); }
+$('#scCam').onclick=scStartCam;
 $('#scCamOff').onclick=scStopCam;
-$('#scShot').onclick=()=>{ if(scStream) scanTake(grabFrame()); };
 
-// 一次匯入多個檔案：依檔名排序；有背面時每兩個檔案為一張（正、反）
+// 一次匯入多個檔案：依檔名排序；勾選「兩兩配對」時每兩個檔案為一張（正、反）。同樣會自動校正。
 $('#scMulti').onchange=e=>{
   const files=[...e.target.files].sort((a,b)=>a.name.localeCompare(b.name,'zh-Hant',{numeric:true})); e.target.value='';
   if(!files.length) return;
   if(!scBatch){ alertBox('請先開始新批次'); return; }
-  if(scPhase==='back'){ alertBox('目前這張名片還在等背面，請先上傳背面或按「這張沒有背面」。'); return; }
+  if(scEdit){ alertBox('請先儲存或取消目前的編輯。'); return; }
   const hasBack=$('#scanHasBack').checked, n=hasBack?Math.ceil(files.length/2):files.length;
   const pairs=[]; for(let i=0;i<files.length;i+=hasBack?2:1) pairs.push([files[i],hasBack?files[i+1]:null]);
   const preview=pairs.slice(0,4).map((p,i)=>`第 ${i+1} 張：${p[0].name}${p[1]?' ＋ '+p[1].name:''}`).join('\n');
   confirmBox(`共 ${files.length} 個檔案，將建立 ${n} 張名片（依檔名排序${hasBack?'，每兩個檔案為正面、背面':''}）：\n${preview}${pairs.length>4?'\n…':''}${hasBack&&files.length%2?'\n\n注意：檔案數是單數，最後一張沒有背面。':''}`,()=>multiUpload(pairs),'開始上傳');
 };
+async function fixAndCompress(file){ const img=await loadImageFile(file); return compressImage(ImgFix.autoCorrect(img).canvas,...CARD_IMG); }
 async function multiUpload(pairs){
   if(scBusy) return; scBusy=true;
   let done=0;
   try{
     for(const [f,b] of pairs){
-      setUpProg(done/pairs.length,`上傳第 ${done+1} / ${pairs.length} 張…`);
-      const fb=await compressImage(f,...CARD_IMG), fid=await uploadImage(fb);
+      setUpProg(done/pairs.length,`校正並上傳第 ${done+1} / ${pairs.length} 張…`);
+      const fb=await fixAndCompress(f), fid=await uploadImage(fb);
       let bb=null, bid='';
-      if(b){ bb=await compressImage(b,...CARD_IMG); bid=await uploadImage(bb); }
+      if(b){ bb=await fixAndCompress(b); bid=await uploadImage(bb); }
       const r=await api('scan/batches/'+encodeURIComponent(scBatch)+'/items',{method:'POST',body:{front:fid,back:bid}});
       thumbInfo[r.item.id]={item:r.item,state:'wait'}; addThumb(r.item); enqueueOcr(r.item,{front:fb,back:bb});
       done++;
     }
     scanCount($('#scanThumbs').children.length);
-    scanPrompt(`已匯入 ${done} 張名片，背景辨識中`); beep();
+    scanRender(`已匯入 ${done} 張名片，背景辨識中`); beep();
   }catch(e){ alertBox(`上傳到第 ${done+1} 張時失敗：${e.message}\n前 ${done} 張已保存。`); }
   finally{ scBusy=false; setUpProg(null); }
 }
-$('#scanThumbs').addEventListener('click',e=>{ const t=e.target.closest('[data-it]'); if(t){ lsSet('crm_review_item',t.dataset.it); switchTab('review/'+scBatch); } });
 
 /* ============ 暫存修改 ============ */
 let rvBatch='', rvItems=[], rvCur=null, rvDirty=false;
@@ -286,7 +352,7 @@ $('#rvEditor').addEventListener('click',async e=>{
   else if(t.dataset.zoom) lightbox(t.dataset.zoom,t.dataset.zt);
   else if(t.dataset.open){ e.preventDefault(); viewCard(t.dataset.open); }
   else if(t.dataset.replace){ const side=t.dataset.replace, f=(await pickFile(false))[0]; if(!f) return;
-    busy(t,async()=>{ await rvAutoSave(); const id=await uploadImage(await compressImage(f,...CARD_IMG));
+    busy(t,async()=>{ await rvAutoSave(); const id=await uploadImage(await fixAndCompress(f));
       const r=await api('scan/items/'+encodeURIComponent(rvCur.id),{method:'PUT',body:{[side]:id}}); rvReplace(r.item); rvOpen(r.item.id); toast('已更換'); }); }
   else if(t.dataset.ocr!==undefined) busy(t,async()=>{ await rvAutoSave(); t.textContent='辨識中…（第一次需下載字庫）'; const it=await ocrItem(rvCur); rvReplace(it); rvOpen(it.id); toast('辨識完成，已填入空白欄位'); });
   else if(t.dataset.draft!==undefined) busy(t,async()=>{ rvDirty=true; await rvAutoSave(true); toast('已暫存'); });

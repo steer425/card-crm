@@ -140,7 +140,6 @@
           <label for="scanBatchSel" class="stat">批號</label>
           <select id="scanBatchSel" style="width:auto;min-width:220px"></select>
           <button class="btn pri" id="btnNewBatch">＋ 開始新批次</button>
-          <label class="chk"><input type="checkbox" id="scanHasBack" checked> 名片有背面（每張拍正、反兩面）</label>
           <span class="spacer"></span>
           <button class="btn" id="btnGoReview">到「暫存修改」檢查本批 →</button>
         </div>
@@ -149,21 +148,36 @@
           <div class="scan-prompt" id="scanPrompt"></div>
           <div class="toolbar">
             <button class="btn pri" id="scCam">開啟相機</button>
-            <button class="btn hidden" id="scShot">拍照</button>
             <button class="btn hidden" id="scCamOff">關閉相機</button>
-            <label class="btn" for="scFile" style="margin:0">選擇圖片檔</label>
-            <input type="file" id="scFile" accept="image/*" class="hidden">
-            <button class="btn hidden" id="scNoBack">這張沒有背面，下一張 →</button>
-            <button class="btn hidden" id="scRedoFront">重拍正面</button>
             <span class="spacer"></span>
+            <label class="chk"><input type="checkbox" id="scanHasBack" checked> 多檔匯入時兩兩配對正反面</label>
             <label class="btn" for="scMulti" style="margin:0" title="一次選取多個掃描檔，依檔名排序後自動配對正反面">一次匯入多個檔案</label>
             <input type="file" id="scMulti" accept="image/*" multiple class="hidden">
           </div>
-          <video id="scVideo" class="hidden" playsinline muted></video>
+          <div class="cam-box hidden" id="scCamBox"><video id="scVideo" playsinline muted></video><div class="cam-guide"><span>請把名片放在框內（橫放）</span></div></div>
+          <div class="side-grid">
+            <div class="side-col" data-side="front">
+              <div class="side-title">請放上名片，拍攝或選擇【正面】</div>
+              <div class="side-prev"></div>
+              <div class="side-note"></div>
+              <div class="side-act"><button class="btn pri" data-shoot>拍攝正面</button><button class="btn" data-pick>選擇圖片檔</button><button class="btn" data-rot title="向右旋轉 90 度">旋轉 ↻</button><button class="btn" data-raw>改用原圖</button><button class="btn danger" data-clear>清除</button></div>
+            </div>
+            <div class="side-col" data-side="back">
+              <div class="side-title">請放上名片，拍攝或選擇【背面】</div>
+              <div class="side-prev"></div>
+              <div class="side-note"></div>
+              <div class="side-act"><button class="btn pri" data-shoot>拍攝背面</button><button class="btn" data-pick>選擇圖片檔</button><button class="btn" data-rot title="向右旋轉 90 度">旋轉 ↻</button><button class="btn" data-raw>改用原圖</button><button class="btn danger" data-clear>清除</button></div>
+            </div>
+          </div>
+          <div class="toolbar save-bar">
+            <button class="btn danger hidden" id="scDel">刪除這張</button>
+            <span class="spacer"></span>
+            <button class="btn hidden" id="scCancel">清除重來</button>
+            <button class="btn pri big" id="scSave" disabled>影像存檔</button>
+          </div>
           <div id="scUpProg" class="progress hidden"><div></div><span></span></div>
-          <div class="scan-cur" id="scanCur"></div>
-          <h3 class="h">本批已完成 <span class="stat" id="scanCount"></span></h3>
-          <p class="muted" style="margin-top:0">圖片上傳後會在背景自動辨識文字（第一次需下載約 20MB 中文字庫），可以繼續掃下一張，不用等。</p>
+          <h3 class="h">本批已存檔影像 <span class="stat" id="scanCount"></span></h3>
+          <p class="muted" style="margin-top:0">影像存檔後會在背景自動辨識文字（第一次需下載約 20MB 中文字庫），可以繼續掃下一張。點縮圖可重新編輯影像或刪除；文字修正請到「暫存修改」。</p>
           <div class="thumbs" id="scanThumbs"></div>
         </div>
       </div>
@@ -229,6 +243,7 @@
 <script src="scan-guess.js"></script>
 <script src="app.js"></script>
 <script src="showcase.js"></script>
+<script src="imgfix.js"></script>
 <script src="scan.js"></script>
 </body>
 </html>

@@ -169,3 +169,26 @@ tr.clickable{cursor:pointer}
 
 }
 @media (max-width:560px){ .sgrid{grid-template-columns:1fr}.sgrid .span2{grid-column:auto} .scan-prompt .big{font-size:17px} }
+/* ===== v1.2.0 掃描暫存兩欄 ===== */
+.cam-box{position:relative;width:100%;max-width:960px;margin:6px auto 12px;aspect-ratio:16/9;background:#111;border-radius:10px;overflow:hidden}
+.cam-box video{width:100%;height:100%;object-fit:cover;display:block}
+.cam-guide{position:absolute;left:50%;top:50%;width:78%;aspect-ratio:1.75;max-height:86%;transform:translate(-50%,-50%);border:3px dashed rgba(255,255,255,.85);border-radius:10px;box-shadow:0 0 0 2000px rgba(0,0,0,.25);pointer-events:none}
+.cam-guide span{position:absolute;left:50%;bottom:-30px;transform:translateX(-50%);color:#fff;font-size:13px;white-space:nowrap;text-shadow:0 1px 3px #000}
+.side-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.side-col{border:2px solid var(--line);border-radius:10px;padding:12px;background:#fbfcfe;transition:border-color .2s,background .2s}
+.side-col.next{border-color:#7fa9f2;background:#f2f7ff}
+.side-col[data-side=back].next{border-color:#e0b35a;background:#fffaf0}
+.side-title{font-weight:bold;font-size:16px;margin-bottom:8px;text-align:center}
+.side-prev{aspect-ratio:1.75;background:#eef2f6;border-radius:8px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.side-prev .prev-img{max-width:100%;max-height:100%;width:auto;height:auto;display:block}
+.side-prev .ph{color:var(--muted);font-size:13px}
+.side-note{font-size:12px;color:var(--muted);min-height:18px;margin:5px 0 3px;text-align:center}
+.side-act{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.side-act .btn{padding:6px 10px}
+.save-bar{margin-top:12px}
+.btn.big{padding:10px 26px;font-size:16px;font-weight:bold}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.scan-prompt.editing{border-color:#b48be0;background:#f8f2ff}
+.thumb.editing{border-color:#8f5cd6;box-shadow:0 0 0 2px #e4d5f7}
+@media (max-width:760px){ .side-grid{grid-template-columns:1fr} }
+header nav button{white-space:nowrap;flex-shrink:0}
