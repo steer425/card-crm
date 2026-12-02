@@ -10,5 +10,7 @@
     // 名片圖片也存在這個資料庫（images 資料表）。程式支援另加綁定 IMG 把圖片分到第二個資料庫，空間不夠時再啟用。
     { "binding": "DB", "database_name": "card-crm" }
   ],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // 非 main 分支（例如 PR）的預覽建置會執行 npx wrangler preview，需要這個區塊（可為空）
+  "previews": {}
 }
