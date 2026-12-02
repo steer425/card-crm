@@ -375,5 +375,78 @@ ok((await call(VW, 'apply', 'POST', { display: 'x' })).status === 403, '停用�
 r = await call(ADMIN, 'audit');
 ok(['user_apply', 'user_approve', 'card_create', 'card_update', 'card_delete', 'backup_restore'].every(a => r.data.logs.some(l => l.action === a)), '操作紀錄完整');
 
+// ---- 手機配對拍照 ----
+{
+  const jpeg = (n = 2000) => { const b = new Uint8Array(n); b[0] = 0xff; b[1] = 0xd8; b[2] = 0xff; for (let i = 3; i < n; i++) b[i] = i % 256; return b; };
+  const pcall = async (tok, path, method = 'GET', body, raw) => {
+    const headers = { 'X-CRM': '1' }; if (tok) headers['X-Pair'] = tok;
+    if (raw) headers['Content-Type'] = 'image/jpeg'; else if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const res = await fetch(BASE + '/api/pair' + path, { method, headers, body: raw || (body !== undefined ? JSON.stringify(body) : undefined) });
+    let data = null; try { data = await res.json(); } catch {}
+    return { status: res.status, data };
+  };
+  const pb = '手機配對-' + uniq;
+  await call(ED, 'scan/batches', 'POST', { id: pb });
+  ok((await call(VW, 'scan/pairs', 'POST', { batch_id: pb })).status === 403, '配對：檢視者不能產生手機連結');
+  let p = await call(ED, 'scan/pairs', 'POST', { batch_id: pb });
+  ok(p.status === 201 && p.data.token && p.data.id, '配對：產生手機連結');
+  const tok = p.data.token, pid = p.data.id;
+  ok((await pcall('', '')).status === 401, '配對：沒有權杖被拒');
+  ok((await pcall('x'.repeat(30), '')).status === 401, '配對：錯誤權杖被拒');
+  ok((await call(ED, 'scan/pairs/' + pid)).data.last_seen === 0, '配對：手機尚未連線');
+  let q = await pcall(tok, '');
+  ok(q.status === 200 && q.data.batch_id === pb, '配對：手機免登入讀到批號');
+  ok((await call(ED, 'scan/pairs/' + pid)).data.last_seen > 0, '配對：電腦端看得到手機已連線');
+  ok((await call(ADMIN, 'scan/pairs/' + pid)).status === 404, '配對：別人看不到我的配對');
+  const f = await pcall(tok, '/images', 'POST', undefined, jpeg());
+  const b = await pcall(tok, '/images', 'POST', undefined, jpeg(3000));
+  ok(f.status === 201 && b.status === 201, '配對：手機上傳正反面');
+  q = await pcall(tok, '/items', 'POST', { front: f.data.id, back: b.data.id });
+  ok(q.status === 201 && q.data.item.seq === 1 && q.data.n === 1, '配對：存進批次第 1 張');
+  r = await call(ED, 'scan/batches/' + encodeURIComponent(pb));
+  ok(r.data.items.length === 1 && r.data.items[0].front === f.data.id && r.data.items[0].back === b.data.id, '配對：電腦端看到手機傳來的名片');
+  ok((await call(ED, 'scan/pairs/' + pid)).data.n === 1, '配對：電腦端計數 1 張');
+  ok((await pcall(tok, '/items', 'POST', { front: 'bogusbogusbogusbogus' })).status === 400, '配對：圖片不存在被拒');
+  ok((await pcall(tok, '/../cards')).status !== 200 && (await pcall(tok, '/cards')).status === 404, '配對：權杖不能做其他事');
+  // 改批號後，手機照樣傳進同一批
+  const pb2 = pb + '改';
+  await call(ED, 'scan/batches/' + encodeURIComponent(pb), 'PUT', { id: pb2 });
+  ok((await pcall(tok, '')).data.batch_id === pb2, '配對：修改批號後手機跟著換批號');
+  // 產生新連結後舊的失效；中斷後失效
+  p = await call(ED, 'scan/pairs', 'POST', { batch_id: pb2 });
+  ok((await pcall(tok, '')).status === 401, '配對：同一批重新產生連結，舊連結失效');
+  ok((await pcall(p.data.token, '')).status === 200, '配對：新連結可用');
+  await call(ED, 'scan/pairs/' + p.data.id, 'DELETE');
+  ok((await pcall(p.data.token, '')).status === 401 && (await call(ED, 'scan/pairs/' + p.data.id)).data.active === false, '配對：中斷後手機連結失效');
+  // 產生連結的人被降為檢視者，連結立即失效
+  p = await call(ED, 'scan/pairs', 'POST', { batch_id: pb2 });
+  await call(ADMIN, 'users/' + encodeURIComponent(ED), 'PUT', { role: 'viewer' });
+  ok((await pcall(p.data.token, '')).status === 403, '配對：產生者失去編輯權限後連結失效');
+  await call(ADMIN, 'users/' + encodeURIComponent(ED), 'PUT', { role: 'editor' });
+}
+
+// ---- 清空資料庫（最後才做；做完從清空前備份還原）----
+{
+  const before = (await call(ADMIN, 'wipe')).data;
+  ok(before.cards > 0 && typeof before.images === 'number', `清空：預覽筆數（名片 ${before.cards}、批次 ${before.batches}、圖片 ${before.images}）`);
+  ok((await call(ED, 'wipe', 'POST', { confirm: '清空資料庫' })).status === 403, '清空：編輯者不能清空');
+  ok((await call(ADMIN, 'wipe', 'POST', { confirm: '清空' })).status === 400, '清空：確認文字不對被拒');
+  const sample = (await call(ADMIN, 'cards')).data.cards.find(c => c.img_front);
+  r = await call(ADMIN, 'wipe', 'POST', { confirm: '清空資料庫' });
+  ok(r.status === 200 && r.data.cards === before.cards && r.data.preWipeBackup, '清空：執行成功並先自動備份');
+  const now = (await call(ADMIN, 'wipe')).data;
+  ok(now.cards === 0 && now.batches === 0 && now.items === 0, '清空：名片與掃描暫存都清空');
+  ok(now.images === before.images, '清空：沒勾選時圖片保留');
+  ok((await call(ADMIN, 'me')).data.user.role === 'admin' && (await call(ED, 'me')).data.user.status === 'approved', '清空：帳號保留');
+  ok((await call(ED, 'cards')).data.cards.length === 0, '清空：其他人也看不到名片');
+  const bk = (await call(ADMIN, 'backups')).data.backups.find(x => x.id === r.data.preWipeBackup);
+  ok(bk && bk.kind === 'pre-wipe' && bk.count === before.cards, '清空：備份清單有「清空前」備份');
+  r = await call(ADMIN, `backups/${bk.id}/restore`, 'POST', {});
+  const back = (await call(ADMIN, 'cards')).data.cards;
+  ok(r.status === 200 && back.length === before.cards, '清空：可從清空前備份還原全部名片');
+  if (sample) ok((await fetch(BASE + '/api/images/' + back.find(c => c.id === sample.id).img_front, { headers: { 'X-Dev-Email': ADMIN } })).status === 200, '清空：還原後名片圖片仍在');
+  ok((await call(ADMIN, 'audit')).data.logs.some(l => l.action === 'db_wipe'), '清空：有操作紀錄');
+}
+
 console.log(fail ? `\n${fail} 項失敗` : '\n全部通過');
 process.exit(fail ? 1 : 0);

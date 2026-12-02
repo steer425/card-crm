@@ -288,3 +288,28 @@ input.flash,textarea.flash{background:#e3f6e9;transition:background .2s}
 table.tm{width:100%}
 table.tm td{padding:5px 4px;border-bottom:1px solid var(--line)}
 @media (max-width:900px){ .co-grid{grid-template-columns:1fr} .co-left{position:static;max-height:none} .co-tree{max-height:320px} .co-card{grid-template-columns:1fr} }
+/* 清空資料庫 */
+.wipe-h{color:var(--danger);margin-top:28px;padding-top:14px;border-top:1px solid #f0c4c4}
+.notice.warn{background:#fdf0f0;border-color:#f0c4c4;color:var(--danger)}
+.wipe-box ul{margin:4px 0 10px;padding-left:20px}.wipe-box p{margin:8px 0}.wipe-box input[data-ph]{margin-top:6px;width:100%;max-width:260px}
+/* 用手機拍 */
+.pair-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#eef4ff;border:1px solid #c9dafc;color:#1d3f7a;padding:8px 12px;border-radius:8px;margin-bottom:10px;font-size:13px}
+.pair-bar.on{background:#eaf7ef;border-color:#b6e2c6;color:#1f6b3d}.pair-bar .spacer{flex:1}
+.pair-qr .qr{width:240px;max-width:70vw;margin:8px auto;background:#fff;padding:4px;border:1px solid var(--line);border-radius:8px}.pair-qr .qr svg{display:block;width:100%;height:auto}
+.pair-qr .pair-st{text-align:center;font-weight:600;color:var(--pri)}.pair-qr input[data-url]{width:100%;margin-top:4px;font-size:12px}
+.foot .spacer{flex:1}
+/* 手機拍名片頁 */
+.phone-page{background:var(--bg)}
+.ph-main{max-width:560px;margin:0 auto;padding:14px 16px calc(24px + env(safe-area-inset-bottom))}
+.ph-h{font-size:20px;margin:4px 0 12px}
+.notice.ok{background:#eaf7ef;border-color:#b6e2c6;color:#1f6b3d}
+.ph-info{margin-bottom:10px;font-size:15px}
+.ph-sides{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ph-side{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.ph-cap{font-weight:600}.ph-req,.ph-opt{font-weight:normal;font-size:12px;margin-left:6px;color:var(--muted)}.ph-req{color:var(--danger)}
+.ph-prev{aspect-ratio:1.75;background:#f0f3f7;border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:13px;overflow:hidden}
+.ph-prev img{width:100%;height:100%;object-fit:contain;background:#fff}
+.ph-shoot{text-align:center;display:block;padding:12px 8px;font-size:15px}
+.ph-bar{display:flex;gap:10px;margin:14px 0 8px}.ph-bar #phSend{flex:1;padding:14px;font-size:16px}
+.ph-count{font-weight:600;color:var(--ok);text-align:center}
+@media (max-width:360px){.ph-sides{grid-template-columns:1fr}}

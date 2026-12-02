@@ -200,12 +200,14 @@
           <button class="btn pri" id="btnNewBatch">＋ 開始新批次</button>
           <button class="btn" id="btnRenameBatch">修改批號</button>
           <button class="btn" id="btnBatchQuery">批次查詢</button>
+          <button class="btn" id="btnPhone" title="在電腦上顯示 QR code，用手機掃描後就能用手機相機拍名片">📱 用手機拍</button>
           <span class="spacer"></span>
           <button class="btn" id="btnGoReview">到「暫存修改」檢查本批 →</button>
         </div>
         <div class="stat" id="scanBatchMeta" style="margin:-4px 0 10px"></div>
         <div id="scanNoBatch" class="notice">請先按「開始新批次」，系統會建議一個批號（例如 20261202-01），也可以自己輸入，之後可依批號逐筆檢查與存檔。</div>
         <div id="scanWork" class="hidden">
+          <div class="pair-bar hidden" id="scPairBar"></div>
           <div class="scan-prompt" id="scanPrompt"></div>
           <div class="cam-box hidden" id="scCamBox"><video id="scVideo" playsinline muted autoplay></video><canvas id="scPreview"></canvas><div class="cam-guide"><span>請把名片放在框內，盡量貼近框線</span></div><button type="button" class="cam-shot" id="scCamShot"><i></i><b id="scCamShotTxt">點畫面拍正面</b></button><div class="cam-bar hidden" id="scCamBar"></div><button type="button" class="btn sm cam-off" id="scCamOff">✕ 關閉相機</button></div>
           <div class="side-grid">
@@ -276,6 +278,9 @@
         <h3 class="h">匯入名片</h3>
         <p class="muted">支援原始「名片資料管理」CSV、本系統匯出的 CSV／JSON，以及舊版單機 CRM 的 JSON 備份。名片編號相同者更新，不同者新增；匯入前會自動備份。</p>
         <input type="file" id="fileImport" accept=".csv,.json,text/csv,application/json">
+        <h3 class="h wipe-h">清空資料庫</h3>
+        <p class="muted">刪除全部名片（含標籤）與掃描暫存批次，帳號、備份與操作紀錄會保留。執行前系統會先自動備份，必要時可從上方「備份」還原名片。</p>
+        <button class="btn danger" id="btnWipe">清空資料庫…</button>
       </div>
     </div>
 
@@ -298,6 +303,7 @@
 <script src="showcase.js"></script>
 <script src="organize.js"></script>
 <script src="imgfix.js"></script>
+<script src="vendor/qrcode.js"></script>
 <script src="scan.js"></script>
 </body>
 </html>

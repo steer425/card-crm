@@ -113,7 +113,7 @@ async function scanSelect(id){
     r.items.forEach(it=>{ thumbInfo[it.id]=thumbInfo[it.id]||{item:it,state:it.ocr?'done':''}; addThumb(it); });
     scanCount(r.items.length);
   }catch(e){ alertBox(e.message); }
-  scanRender(); scanMeta();
+  scanRender(); scanMeta(); pairRender();
 }
 function scanMeta(){
   const b=scanBatches.find(x=>x.id===scBatch);
@@ -573,3 +573,93 @@ $('#rvOcrAll').onclick=e=>busy(e.target,async()=>{
   }finally{ b.classList.add('hidden'); }
 });
 window.addEventListener('beforeunload',e=>{ if(rvDirty){ rvAutoSave(); e.preventDefault(); e.returnValue=''; } });
+
+/* ============ 用手機拍（電腦顯示 QR code，手機掃描後拍照，照片即時出現在本批） ============ */
+// 手機上直接開系統時不需要配對，「拍攝正面」就是用手機相機。
+const isPhoneDevice=()=>{ try{ return matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<820; }catch(e){ return false; } };
+let scPair=null;   // {id, token, batch, url, expires_at, n, last_seen, timer}
+function pairUrl(token){ return location.origin+'/phone#t='+token; }
+function qrSvg(text){
+  const q=qrcode(0,'M'); q.addData(text); q.make();
+  return q.createSvgTag({cellSize:5,margin:3,scalable:true});
+}
+async function pairStart(){
+  if(!scBatch){ alertBox('請先選擇或開始一個批次'); return; }
+  if(!(scPair&&scPair.batch===scBatch)){
+    pairEnd(true);
+    const r=await api('scan/pairs',{method:'POST',body:{batch_id:scBatch}});
+    scPair={id:r.id,token:r.token,batch:r.batch_id,url:pairUrl(r.token),expires_at:r.expires_at,n:0,last_seen:0,timer:0};
+    pairPoll();
+  }
+  pairShowQr();
+}
+function pairStatusText(){
+  if(!scPair) return '';
+  const on=scPair.last_seen&&Date.now()-scPair.last_seen<60e3;
+  return (scPair.last_seen?(on?'✓ 手機已連線':'手機已暫時離線（手機畫面關閉或沒網路）'):'等待手機掃描 QR code…')+(scPair.n?`，已從手機傳來 ${scPair.n} 張`:'');
+}
+function pairShowQr(){
+  const m=openModal(`<h2>用手機拍名片</h2><div class="body pair-qr">
+    <p>請用手機相機掃描下面的 QR code，就能用手機拍名片。拍好的照片會直接出現在這個批次（<b>${esc(scPair.batch)}</b>）。</p>
+    <div class="qr">${qrSvg(scPair.url)}</div>
+    <p class="pair-st" data-st>${esc(pairStatusText())}</p>
+    <p class="muted">手機不用登入。這個連結 2 小時內有效，只能把照片傳進這個批次；不用時請按「中斷手機連線」。<br>掃不到時，也可以把連結傳到手機開啟：<br><input readonly value="${esc(scPair.url)}" data-url onclick="this.select()"></p>
+  </div><div class="foot"><button class="btn danger" data-end>中斷手機連線</button><span class="spacer"></span><button class="btn" data-copy>複製連結</button><button class="btn pri" data-x>好，關閉</button></div>`,1);
+  m.dataset.pairQr='1';
+  m.querySelector('[data-x]').onclick=()=>m.remove();
+  m.querySelector('[data-end]').onclick=()=>{ m.remove(); pairEnd(); toast('已中斷手機連線'); };
+  m.querySelector('[data-copy]').onclick=async()=>{ try{ await navigator.clipboard.writeText(scPair.url); toast('已複製連結'); }catch(e){ m.querySelector('[data-url]').select(); } };
+}
+function pairRender(){
+  const bar=$('#scPairBar'); if(!bar) return;
+  if(!scPair||scPair.batch!==scBatch){ bar.classList.add('hidden'); bar.innerHTML=''; return; }
+  const on=scPair.last_seen&&Date.now()-scPair.last_seen<60e3;
+  bar.className='pair-bar'+(on?' on':'');
+  bar.innerHTML=`<span>📱 ${esc(pairStatusText())}</span><span class="spacer"></span><button class="btn sm" data-pqr>顯示 QR code</button><button class="btn sm danger" data-pend>中斷手機連線</button>`;
+  const st=document.querySelector('.modal-bg [data-st]'); if(st) st.textContent=pairStatusText();
+}
+async function pairPoll(){
+  if(!scPair) return;
+  clearTimeout(scPair.timer);
+  const me_=scPair;
+  if(!document.hidden){
+    try{
+      const s=await api('scan/pairs/'+encodeURIComponent(me_.id));
+      if(scPair!==me_) return;
+      me_.batch=s.batch_id; me_.last_seen=s.last_seen; me_.expires_at=s.expires_at;
+      if(!s.active){ pairEnd(true); toast('手機連線已結束（連結過期或已中斷）'); return; }
+      if(s.n!==me_.n){ me_.n=s.n; await pairPullItems(me_.batch); }
+    }catch(e){ if(e.status===404){ pairEnd(true); return; } }
+  }
+  if(scPair===me_){ pairRender(); me_.timer=setTimeout(pairPoll,3000); }
+}
+// 把手機傳來的新名片加到縮圖並在這台電腦排入文字辨識
+async function pairPullItems(batch){
+  const r=await api('scan/batches/'+encodeURIComponent(batch));
+  let added=0;
+  for(const it of r.items){
+    if(thumbInfo[it.id]) continue;
+    thumbInfo[it.id]={item:it,state:it.ocr?'done':''}; added++;
+    if(curTab==='scan'&&scBatch===batch) addThumb(it);
+    if(!it.ocr) enqueueOcr(it);
+  }
+  if(added){
+    if(curTab==='scan'&&scBatch===batch) scanCount(r.items.length);
+    beep(); toast(`手機傳來 ${added} 張名片`);
+  }
+}
+function pairEnd(){
+  if(!scPair) return;
+  clearTimeout(scPair.timer);
+  const id=scPair.id; scPair=null;
+  api('scan/pairs/'+encodeURIComponent(id),{method:'DELETE'}).catch(()=>{});
+  const q=document.querySelector('.modal-bg[data-pair-qr]'); if(q) q.remove();
+  pairRender();
+}
+$('#btnPhone').onclick=e=>busy(e.target,pairStart);
+$('#scPairBar').addEventListener('click',e=>{
+  if(e.target.closest('[data-pqr]')) pairShowQr();
+  if(e.target.closest('[data-pend]')){ pairEnd(); toast('已中斷手機連線'); }
+});
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&scPair) pairPoll(); });
+if(isPhoneDevice()) $('#btnPhone').classList.add('hidden');

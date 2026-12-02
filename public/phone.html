@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>手機拍名片</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="phone-page">
+<!-- 手機拍名片：電腦「掃描暫存」產生 QR code，手機掃描後開啟本頁，不用登入。拍好的照片直接存進電腦上那個批次。 -->
+<main class="ph-main">
+  <h1 class="ph-h">手機拍名片</h1>
+  <div id="phMsg" class="notice">連線中…</div>
+  <div id="phWork" class="hidden">
+    <div class="ph-info">批號：<b id="phBatch"></b><span class="muted" id="phBy"></span></div>
+    <div class="ph-sides">
+      <div class="ph-side" data-side="front">
+        <div class="ph-cap">正面<span class="ph-req">必拍</span></div>
+        <div class="ph-prev"><span>尚未拍攝</span></div>
+        <label class="btn pri big ph-shoot">📷 拍正面<input type="file" accept="image/*" capture="environment" hidden></label>
+      </div>
+      <div class="ph-side" data-side="back">
+        <div class="ph-cap">背面<span class="ph-opt">沒有可略過</span></div>
+        <div class="ph-prev"><span>尚未拍攝</span></div>
+        <label class="btn big ph-shoot">📷 拍背面<input type="file" accept="image/*" capture="environment" hidden></label>
+      </div>
+    </div>
+    <div class="ph-bar">
+      <button class="btn" id="phReset" disabled>重拍</button>
+      <button class="btn pri big" id="phSend" disabled>上傳這張</button>
+    </div>
+    <div id="phProg" class="progress hidden"><div></div><span></span></div>
+    <p class="ph-count" id="phCount"></p>
+    <p class="muted">拍好正面（和背面）後按「上傳這張」，照片會馬上出現在電腦的「掃描暫存」，並在電腦上自動辨識文字。接著可以繼續拍下一張。</p>
+  </div>
+</main>
+<script src="imgfix.js"></script>
+<script src="phone.js"></script>
+</body>
+</html>

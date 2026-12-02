@@ -36,7 +36,7 @@ const ROLE_NAMES = {admin:'管理員', editor:'編輯者', viewer:'檢視者'};
 const STATUS_NAMES = {pending:'待審核', approved:'已核准', rejected:'已拒絕', disabled:'已停用'};
 const ACTION_NAMES = {card_create:'新增名片',card_update:'修改名片',card_delete:'刪除名片',card_import:'匯入名片',
   user_apply:'申請帳號',user_approve:'核准帳號',user_reject:'拒絕申請',user_disable:'停用帳號',user_reset:'改回待審',user_update:'修改帳號',
-  user_delete:'刪除帳號',user_add:'加入帳號',user_bootstrap_admin:'初始管理員',backup_create:'手動備份',backup_download:'下載備份',backup_restore:'還原備份',
+  user_delete:'刪除帳號',user_add:'加入帳號',user_bootstrap_admin:'初始管理員',backup_create:'手動備份',backup_download:'下載備份',backup_restore:'還原備份',db_wipe:'清空資料庫',
   card_image:'更換名片圖片/照片',card_tags:'批次標籤',tag_rename:'標籤改名/刪除',scan_batch_create:'建立掃描批號',scan_item_discard:'捨棄暫存名片',
   login:'登入',login_fail:'登入失敗',password_change:'設定/修改密碼',password_reset:'重設密碼',scan_batch_rename:'修改批號'};
 
@@ -604,7 +604,7 @@ const expCsv=()=>{ download(`名片資料_${today()}.csv`,toCsv(sortById(cards))
 $('#btnExpCsv').onclick=expCsv; $('#btnExpCsv2').onclick=expCsv;
 $('#btnExpJson').onclick=()=>{ download(`名片資料_${today()}.json`,JSON.stringify({version:2,exportedAt:new Date().toISOString(),cards:stripMeta(sortById(cards))},null,1),'application/json'); toast('已下載'); };
 
-const KIND_NAMES={daily:'每日自動',manual:'手動','pre-import':'匯入前','pre-restore':'還原前'};
+const KIND_NAMES={daily:'每日自動',manual:'手動','pre-import':'匯入前','pre-restore':'還原前','pre-wipe':'清空前'};
 async function renderBackups(){
   try{
     const r=await api('backups');
@@ -625,6 +625,31 @@ $('#backupBody').addEventListener('click',e=>{
   if(b.dataset.br) confirmBox(`將以 ${b.dataset.t} 的備份（${b.dataset.n} 筆）取代目前全部名片。\n還原前會自動先備份目前資料。`,()=>busy(null,async()=>{
     const r=await api('backups/'+b.dataset.br+'/restore',{method:'POST',body:{}}); cardVersion=0; await loadCards(true); await renderBackups(); alertBox(`已還原 ${r.count} 筆名片。`);
   }),'確定還原');
+});
+/* 清空資料庫：一定要先下載備份，並親手輸入確認文字 */
+const WIPE_PHRASE='清空資料庫';
+const dlCardsJson=()=>download(`名片資料_清空前備份_${today()}.json`,JSON.stringify({version:2,exportedAt:new Date().toISOString(),cards:stripMeta(sortById(cards))},null,1),'application/json');
+$('#btnWipe').onclick=e=>busy(e.target,async()=>{
+  const n=await api('wipe');
+  const m=openModal(`<h2>清空資料庫</h2><div class="body wipe-box">
+    <div class="notice warn">這個動作會刪除所有人看到的資料，請小心操作。</div>
+    <p><b>會刪除：</b></p><ul><li>名片 ${n.cards} 張（包含標籤）</li><li>掃描暫存 ${n.batches} 個批次、${n.items} 張暫存名片（暫存不在備份裡，清空後無法還原）</li></ul>
+    <p><b>會保留：</b>所有帳號與密碼、備份紀錄、操作紀錄。</p>
+    <p><b>步驟 1</b>　先把目前的名片下載到電腦保存：<br><button class="btn" data-dl>下載名片備份（JSON）</button> <span class="muted" data-dlok></span></p>
+    <p><b>步驟 2</b>　<label><input type="checkbox" data-img> 一併刪除全部圖片（${n.images} 張，刪除後<b>無法復原</b>；不勾選則圖片保留，還原備份後名片圖片仍在）</label></p>
+    <p><b>步驟 3</b>　請輸入「<b>${WIPE_PHRASE}</b>」確認：<br><input data-ph autocomplete="off" placeholder="${WIPE_PHRASE}"></p>
+  </div><div class="foot"><button class="btn" data-n>取消</button><button class="btn danger" data-y disabled>確定清空</button></div>`,1);
+  let dl=false; const y=m.querySelector('[data-y]'), ph=m.querySelector('[data-ph]');
+  const upd=()=>{ y.disabled=!(dl&&ph.value.trim()===WIPE_PHRASE); };
+  m.querySelector('[data-dl]').onclick=()=>{ dlCardsJson(); dl=true; m.querySelector('[data-dlok]').textContent='✓ 已下載'; upd(); };
+  ph.oninput=upd;
+  m.querySelector('[data-n]').onclick=()=>m.remove();
+  y.onclick=()=>busy(y,async()=>{
+    const r=await api('wipe',{method:'POST',body:{confirm:ph.value.trim(),images:m.querySelector('[data-img]').checked}});
+    m.remove();
+    const d=openModal(`<h2>已清空</h2><div class="body">已刪除名片 ${r.cards} 張、暫存批次 ${r.batches} 個${r.imagesDeleted?`、圖片 ${r.images} 張`:''}。<br>清空前的備份已存在「備份」清單（類型：清空前），需要時可以還原。</div><div class="foot"><button class="btn pri" data-x>確定</button></div>`,1);
+    d.dataset.locked='1'; d.querySelector('[data-x]').onclick=()=>location.reload();
+  });
 });
 $('#btnBackupNow').onclick=e=>busy(e.target,async()=>{ const r=await api('backups',{method:'POST',body:{}}); await renderBackups(); toast(`已備份 ${r.count} 筆`); });
 
