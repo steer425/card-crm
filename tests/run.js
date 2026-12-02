@@ -605,6 +605,69 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
   ok((await call(VW, `scan/items/${it2.id}/merge`, 'POST', { card_id: base.id })).status === 403, '合併：檢視者不能用');
 }
 
+// ---- v1.13.0 公司管理、聯絡狀態、個人設定（捷徑／我的最愛）、歷史資料暫存清空 ----
+{
+  let r = await call(VW, 'contact-statuses');
+  ok(r.status === 200 && r.data.statuses.length >= 1, '聯絡狀態：所有人可讀，預設選項已建立 ' + (r.data.statuses || []).map(s => s.name).join('、'));
+  ok((await call(VW, 'contact-statuses', 'POST', { name: 'x' })).status === 403, '聯絡狀態：檢視者不能新增');
+  const sn = 'T狀態' + uniq.slice(-4);
+  r = await call(ED, 'contact-statuses', 'POST', { name: sn, color: 'purple', note: '測試' });
+  ok(r.status === 201 && r.data.statuses.some(s => s.name === sn && s.color === 'purple'), '聯絡狀態：編輯者可新增');
+  ok((await call(ED, 'contact-statuses', 'POST', { name: sn })).status === 409, '聯絡狀態：重複名稱被拒');
+  ok((await call(ED, 'contact-statuses', 'POST', { name: 'bad', color: '<x>' })).data.statuses.find(s => s.name === 'bad').color === 'gray', '聯絡狀態：不合法顏色改成灰色');
+  await call(ED, 'contact-statuses/bad', 'DELETE');
+  const ck = 'tco' + uniq;
+  ok((await call(VW, 'companies/' + ck, 'PUT', { status: sn })).status === 403, '公司：檢視者不能改聯絡狀態');
+  ok((await call(ED, 'companies/' + ck, 'PUT', { status: '不存在的狀態' })).status === 400, '公司：不存在的聯絡狀態被拒');
+  r = await call(ED, 'companies/' + ck, 'PUT', { name: '測試公司', status: sn, note: '<b>備註</b>' });
+  ok(r.status === 200 && r.data.company.status === sn && r.data.company.status_at > 0 && r.data.company.note === '<b>備註</b>', '公司：設定聯絡狀態與備註');
+  const at1 = r.data.company.status_at;
+  r = await call(ED, 'companies/' + ck, 'PUT', { note: '只改備註' });
+  ok(r.data.company.status === sn && r.data.company.status_at === at1, '公司：只改備註時聯絡狀態與狀態時間不變');
+  ok((await call(VW, 'companies')).data.companies.some(c => c.k === ck && c.name === '測試公司'), '公司：檢視者可讀公司清單');
+  ok((await call(VW, 'contact-statuses')).data.statuses.find(s => s.name === sn).n === 1, '聯絡狀態：顯示使用中的公司數');
+  const sn2 = sn + '改';
+  r = await call(ED, 'contact-statuses/' + encodeURIComponent(sn), 'PUT', { name: sn2, sort: 5 });
+  ok(r.status === 200 && (await call(ED, 'companies')).data.companies.find(c => c.k === ck).status === sn2, '聯絡狀態：改名時公司一起更新');
+  r = await call(ED, 'contact-statuses/' + encodeURIComponent(sn2), 'DELETE');
+  ok(r.status === 200 && r.data.changed === 1 && (await call(ED, 'companies')).data.companies.find(c => c.k === ck).status === '', '聯絡狀態：刪除後公司變成未設定');
+  const logs = (await call(ADMIN, 'audit')).data.logs;
+  ok(['status_create', 'status_update', 'status_delete', 'company_update'].every(a => logs.some(l => l.action === a)), '聯絡狀態／公司：有操作紀錄');
+
+  ok((await call(VW, 'prefs/hack', 'PUT', { v: 1 })).status === 400, '個人設定：不支援的設定被拒');
+  ok((await call(VW, 'prefs/shortcuts', 'PUT', { v: ['companies', 'favs'] })).status === 200, '個人設定：檢視者可存捷徑');
+  ok((await call(VW, 'prefs/fav_companies', 'PUT', { v: [{ k: ck, name: '測試公司' }] })).status === 200, '個人設定：可存我的最愛');
+  r = await call(VW, 'prefs');
+  ok(r.data.prefs.shortcuts.join() === 'companies,favs' && r.data.prefs.fav_companies[0].k === ck, '個人設定：讀回自己的捷徑與我的最愛');
+  ok(!(await call(ED, 'prefs')).data.prefs.fav_companies, '個人設定：別人看不到我的最愛');
+  ok((await call(VW, 'prefs/shortcuts', 'PUT', { v: 'x'.repeat(30000) })).status === 400, '個人設定：內容太長被拒');
+
+  // 歷史資料暫存清空：一次處理 3 張，重複呼叫到 left = 0；整批沒存過名片的批次一起刪除
+  const jpeg = i => { const b = new Uint8Array(1500); b[0] = 0xff; b[1] = 0xd8; b[2] = 0xff; b[3] = i; b[4] = uniq.charCodeAt(0); return b; };
+  const up = async i => (await (await fetch(BASE + '/api/images', { method: 'POST', headers: { 'X-CRM': '1', 'Content-Type': 'image/jpeg', 'X-Dev-Email': ED }, body: jpeg(i) })).json()).id;
+  const hb = 'HC-' + uniq;
+  await call(ED, 'scan/batches', 'POST', { id: hb, note: '歷史資料：test.pdf' });
+  const imgs = [];
+  for (let i = 0; i < 5; i++) { const id = await up(i); imgs.push(id); await call(ED, `scan/batches/${hb}/items`, 'POST', { front: id }); }
+  ok((await call(VW, `scan/batches/${hb}/clear`, 'POST', {})).status === 403, '暫存清空：檢視者不能用');
+  r = await call(ED, `scan/batches/${hb}/clear`, 'POST', {});
+  ok(r.status === 200 && r.data.discarded === 3 && r.data.left === 2 && !r.data.batchRemoved, '暫存清空：第一次處理 3 張，還剩 2 張');
+  r = await call(ED, `scan/batches/${hb}/clear`, 'POST', {});
+  ok(r.data.left === 0 && r.data.batchRemoved, '暫存清空：清完後沒存過名片的批次一起刪除');
+  ok((await call(ED, 'scan/batches/' + hb)).status === 404, '暫存清空：批次已不存在');
+  ok((await fetch(BASE + '/api/images/' + imgs[0], { headers: { 'X-Dev-Email': ED } })).status === 404, '暫存清空：沒人用的影像已刪除');
+  // 有存過名片的批次：只清未存檔的，批次與已存檔名片保留
+  const hb2 = 'HC2-' + uniq;
+  await call(ED, 'scan/batches', 'POST', { id: hb2, note: '歷史資料：b.pdf' });
+  const i1 = (await call(ED, `scan/batches/${hb2}/items`, 'POST', { front: await up(7) })).data.item;
+  await call(ED, `scan/batches/${hb2}/items`, 'POST', { front: await up(8) });
+  const sv = await call(ED, `scan/items/${i1.id}/save`, 'POST', { data: { id: 'HC' + uniq, name: '暫存清空測試' } });
+  r = await call(ED, `scan/batches/${hb2}/clear`, 'POST', {});
+  const left = (await call(ED, 'scan/batches/' + hb2)).data;
+  ok(sv.status === 201 && r.data.left === 0 && !r.data.batchRemoved && left.items.length === 1 && left.items[0].status === 'saved', '暫存清空：已存檔的名片與批次保留');
+  ok((await call(ED, 'cards')).data.cards.some(c => c.id === 'HC' + uniq), '暫存清空：客戶名片不受影響');
+}
+
 // ---- 停用 ----
 await call(ADMIN, 'users/' + encodeURIComponent(VW), 'PUT', { status: 'disabled' });
 ok((await call(VW, 'cards')).status === 403, '停用後無法讀取');

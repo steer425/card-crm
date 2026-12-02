@@ -117,9 +117,10 @@ function coRenderTree(){
   const q=fuzzyTokens($('#coSearch').value), multi=$('#coMulti').checked;
   let gs=companyGroups().filter(g=>!q.length||q.every(t=>fzNorm(g.name+g.abbr+g.aliases.join('')).includes(t)||g.cards.some(c=>fuzzyMatch(c,[t]))));
   if(multi) gs=gs.filter(g=>g.cards.length>1&&g.key!=='__none');
+  if($('#coFav').checked) gs=gs.filter(g=>isFav(g.key));
   $('#coStat').textContent=`${gs.length} 家公司`;
   $('#coTree').innerHTML=gs.length?gs.map(g=>{ const open=coOpen.has(g.key)||(q.length&&gs.length<=5);
-    return `<li class="${g.key===coSel?'on':''}"><div class="co-node" data-co="${esc(g.key)}"><button type="button" class="tw" data-tw="${esc(g.key)}" title="展開部門">${g.depts.length>1||g.depts[0][0]!=='（未填部門）'?(open?'▾':'▸'):'·'}</button><span class="nm">${esc(g.name)}</span><span class="n">${g.cards.length}</span></div>
+    return `<li class="${g.key===coSel?'on':''}"><div class="co-node" data-co="${esc(g.key)}"><button type="button" class="tw" data-tw="${esc(g.key)}" title="展開部門">${g.depts.length>1||g.depts[0][0]!=='（未填部門）'?(open?'▾':'▸'):'·'}</button><span class="nm">${isFav(g.key)?'<span class="fav" title="我的最愛">★</span>':''}${esc(g.name)}</span><span class="n">${g.cards.length}</span></div>
       ${open?`<ul>${g.depts.map(([d,n])=>`<li class="${g.key===coSel&&coDept===d?'on':''}"><div class="co-node dept" data-co="${esc(g.key)}" data-dept="${esc(d)}"><span class="nm">${esc(d)}</span><span class="n">${n}</span></div></li>`).join('')}</ul>`:''}</li>`; }).join('')
     :'<li class="muted" style="padding:12px">沒有符合的公司</li>';
 }
@@ -130,7 +131,8 @@ function coRenderRight(){
   const tagCount=new Map(); g.cards.forEach(c=>tagsOf(c).forEach(t=>tagCount.set(t,(tagCount.get(t)||0)+1)));
   $('#coHead').innerHTML=`<div><b class="co-title">${esc(g.name)}</b>${coDept?` <span class="muted">／ ${esc(coDept)}</span> <button class="btn sm" data-alldept>看全部部門</button>`:''}</div>
     <div class="muted" style="font-size:12px;margin-top:2px">共 ${g.cards.length} 位窗口、${g.depts.length} 個部門${g.abbr?'　英文：'+esc(g.abbr):''}${g.aliases.length>1?'　名稱寫法：'+g.aliases.map(esc).join('、'):''}</div>
-    ${tagCount.size?`<div style="margin-top:4px">${[...tagCount.entries()].sort((a,b)=>b[1]-a[1]).map(([t,n])=>`<span class="chip sm">${esc(t)} ${n}</span>`).join('')}</div>`:''}`;
+    ${tagCount.size?`<div style="margin-top:4px">${[...tagCount.entries()].sort((a,b)=>b[1]-a[1]).map(([t,n])=>`<span class="chip sm">${esc(t)} ${n}</span>`).join('')}</div>`:''}
+    ${typeof coExtraHead==='function'?coExtraHead(g):''}`;
   coLV.set(list,coLV._key!==g.key+'|'+coDept); coLV._key=g.key+'|'+coDept;
   if(!list.some(c=>c.id===coCard)) coCard='';
   coRenderDetail();
@@ -161,6 +163,7 @@ function coRenderList(){ const keep=coCard; coRenderTreeKeep(); const g=companyG
 function coRenderTreeKeep(){ const st=$('#coTree').scrollTop; coRenderTree(); $('#coTree').scrollTop=st; }
 $('#coSearch').addEventListener('input',()=>{ clearTimeout(coRenderTree._t); coRenderTree._t=setTimeout(coRenderTree,150); });
 $('#coMulti').addEventListener('change',coRenderTree);
+$('#coFav').addEventListener('change',coRenderTree);
 $('#coTree').addEventListener('click',e=>{
   const tw=e.target.closest('[data-tw]'); if(tw){ const k=tw.dataset.tw; coOpen.has(k)?coOpen.delete(k):coOpen.add(k); coRenderTreeKeep(); return; }
   const n=e.target.closest('[data-co]'); if(!n) return;

@@ -443,4 +443,45 @@ $('#hsSave').onclick=()=>busy($('#hsSave'),async()=>{
   hsRender2();
   alertBox(`完成：新增 ${nNew} 張、合併 ${nMerge} 張${nSkip?`、略過 ${nSkip} 張`:''}。${errs.length?`\n\n以下 ${errs.length} 筆沒有存成功：\n`+errs.slice(0,20).join('\n'):''}`);
 });
-TAB_HOOKS.history={ enter(){ hsLoadBatches().catch(e=>alertBox(e.message)); } };
+TAB_HOOKS.history={ enter(){ hsLoadBatches().catch(e=>alertBox(e.message)); hsClrLoad(); } };
+
+/* ---------- 暫存資料清空（v1.13.0） ---------- */
+let hsClrRows=[];
+const hsClrLV=ListView($('#hsClrList'),{id:'history-clear',title:'歷史資料暫存批次',sort:{k:'created_at',dir:-1},pageSize:20,
+  empty:'沒有可清空的暫存資料。',
+  cols:[{k:'id',label:'批號',nw:1,lock:1},{k:'note',label:'備註'},
+    {k:'created_at',label:'建立時間',nw:1,m:1,val:b=>fmtTime(b.created_at),sort:b=>b.created_at},
+    {k:'pending',label:'未存檔',nw:1,sort:b=>String(b.pending).padStart(6,'0')},
+    {k:'saved',label:'已存檔',nw:1,sort:b=>String(b.saved).padStart(6,'0')}],
+  actions:b=>`<button class="btn sm danger" data-hsclr="${esc(b.id)}">清空</button>`});
+async function hsClrLoad(){
+  try{ const r=await api('scan/batches'), all=$('#hsClrAll').checked;
+    hsClrRows=r.batches.filter(b=>(b.pending>0||!b.saved)&&(all||String(b.note||'').startsWith('歷史資料')));
+    hsClrLV.set(hsClrRows); $('#hsClearAll').disabled=!hsClrRows.length; }catch(e){ alertBox(e.message); }
+}
+$('#hsClrAll').addEventListener('change',hsClrLoad);
+// 一次清一批：伺服器每次只處理 3 張，重複呼叫到清完
+async function hsClear(list){
+  const prog=$('#hsProg3'), total=list.reduce((n,b)=>n+(b.pending||0),0)||1; let done=0, removed=0;
+  prog.classList.remove('hidden');
+  try{
+    for(const b of list){
+      for(let guard=0;guard<2000;guard++){
+        prog.firstElementChild.style.width=Math.round(done/total*100)+'%'; prog.lastElementChild.textContent=`清空 ${b.id}：已處理 ${done} / ${total} 張…`;
+        const r=await api('scan/batches/'+encodeURIComponent(b.id)+'/clear',{method:'POST',body:{}});
+        done+=r.discarded; if(!r.left){ if(r.batchRemoved) removed++; break; }
+      }
+    }
+  }finally{ prog.classList.add('hidden'); }
+  toast(`已清空 ${done} 張暫存名片${removed?`，刪除 ${removed} 個批次`:''}`);
+  await hsClrLoad(); await hsLoadBatches();
+}
+$('#hsClrList').addEventListener('click',e=>{
+  const b=e.target.closest('[data-hsclr]'); if(!b) return;
+  const x=hsClrRows.find(r=>r.id===b.dataset.hsclr); if(!x) return;
+  confirmBox(`確定清空批次「${x.id}」？\n${x.pending} 張未存檔的暫存名片與影像會刪除${x.saved?`；已存檔的 ${x.saved} 張不受影響`:'，批次也會一起刪除'}。`,()=>busy(null,()=>hsClear([x])),'清空');
+});
+$('#hsClearAll').onclick=()=>{
+  const n=hsClrRows.reduce((s,b)=>s+b.pending,0);
+  confirmBox(`確定清空列出的 ${hsClrRows.length} 個批次？\n共 ${n} 張未存檔的暫存名片與影像會刪除（已存成客戶名片的不受影響）。`,()=>busy($('#hsClearAll'),()=>hsClear([...hsClrRows])),'全部清空');
+};

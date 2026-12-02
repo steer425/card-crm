@@ -45,7 +45,8 @@ const ACTION_NAMES = {card_create:'新增名片',card_update:'修改名片',card
   user_apply:'申請帳號',user_approve:'核准帳號',user_reject:'拒絕申請',user_disable:'停用帳號',user_reset:'改回待審',user_update:'修改帳號',
   user_delete:'刪除帳號',user_add:'加入帳號',user_bootstrap_admin:'初始管理員',backup_create:'手動備份',backup_download:'下載備份',backup_restore:'還原備份',db_wipe:'清空資料庫',ai_settings:'AI 設定',
   card_image:'更換名片圖片/照片',card_tags:'批次標籤',tag_rename:'標籤改名/合併',tag_delete:'刪除標籤',tag_create:'新增標籤',tag_update:'修改標籤說明',card_merge:'合併名片',scan_batch_create:'建立掃描批號',scan_item_discard:'捨棄暫存名片',
-  login:'登入',login_fail:'登入失敗',password_change:'設定/修改密碼',password_reset:'重設密碼',scan_batch_rename:'修改批號'};
+  login:'登入',login_fail:'登入失敗',password_change:'設定/修改密碼',password_reset:'重設密碼',scan_batch_rename:'修改批號',
+  scan_batch_clear:'清空暫存批次',company_update:'修改公司聯絡狀態',status_create:'新增聯絡狀態',status_update:'修改聯絡狀態',status_delete:'刪除聯絡狀態'};
 
 /* ---------- 工具 ---------- */
 const $=s=>document.querySelector(s);
@@ -207,15 +208,17 @@ $('#applyForm').addEventListener('submit',e=>{
 async function enterApp(){
   show('#appView');
   $('#whoName').textContent=`${me.display||myEmail}（${ROLE_NAMES[me.role]}）`;
-  ['#navAdd','#navScan','#navReview','#navHistory','#btnBulkTag'].forEach(s=>$(s).classList.toggle('hidden',!canEdit()));
+  ['#navAdd','#navScan','#navReview','#navHistory','#navCstatus','#btnBulkTag'].forEach(s=>$(s).classList.toggle('hidden',!canEdit()));
   initTagFilter();
   ['#navUsers','#navData','#navAudit'].forEach(s=>$(s).classList.toggle('hidden',!isAdmin()));
+  document.querySelectorAll('#sideNav .side-g').forEach(g=>g.classList.toggle('hidden',![...g.querySelectorAll('button[data-tab]')].some(b=>!b.classList.contains('hidden'))));
+  initSideNav(); loadPrefs();
   $('#btnAdd').classList.toggle('hidden',!canEdit());
   $('#btnLogout').onclick=logout; $('#btnMyAcct').onclick=()=>myAccount(false);
   buildAddForm();
   switchTab(location.hash.slice(1)||'cards');
   await loadCards(true);
-  loadTagDefs();
+  loadTagDefs(); loadCompanyMeta();
   if(isAdmin()) refreshPending();
   setInterval(()=>{ if(document.visibilityState==='visible') syncNow(); },60000);
   document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') syncNow(); });
@@ -242,19 +245,19 @@ const syncNow=()=>{ loadCards(false); if(isAdmin()) refreshPending(); };
 function applyLocal(card){ const i=cards.findIndex(c=>c.id===card.id); if(i>=0) cards[i]=card; else cards.push(card); cardsRev++; buildCatFilter(); renderCards(); }
 
 /* ---------- 分頁籤 ---------- */
-const TABS=['cards','companies','tagco','tags','add','scan','review','history','users','data','audit'];
+const TABS=['cards','companies','favs','comgmt','tagco','tags','cstatus','add','scan','review','history','users','data','audit'];
 const TAB_HOOKS={};   // 其他檔案（scan.js）註冊：TAB_HOOKS.scan={enter(){},leave(){}}
 let curTab='';
-document.querySelectorAll('header nav button').forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
+document.querySelectorAll('#sideNav button[data-tab]').forEach(b=>b.onclick=()=>{ switchTab(b.dataset.tab); document.body.classList.remove('nav-open'); });
 function switchTab(t){
   const [name,arg]=String(t||'').split('/');
   t=name;
   if(!TABS.includes(t)) t='cards';
   if(['users','data','audit'].includes(t)&&!isAdmin()) t='cards';
-  if(['add','scan','review','history'].includes(t)&&!canEdit()) t='cards';
+  if(['add','scan','review','history','cstatus'].includes(t)&&!canEdit()) t='cards';
   if(curTab&&curTab!==t&&TAB_HOOKS[curTab]&&TAB_HOOKS[curTab].leave) TAB_HOOKS[curTab].leave();
   curTab=t;
-  document.querySelectorAll('header nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));
+  document.querySelectorAll('#sideNav button[data-tab],#shortcuts button[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));
   TABS.forEach(x=>$('#tab-'+x).classList.toggle('hidden',x!==t));
   history.replaceState(null,'','#'+t);
   if(t==='users') renderUsers();
@@ -262,6 +265,57 @@ function switchTab(t){
   if(t==='audit') renderAudit();
   if(t!=='add') stopCam();
   if(TAB_HOOKS[t]&&TAB_HOOKS[t].enter) TAB_HOOKS[t].enter(arg);
+}
+
+/* ---------- 左側功能選單（可收合）與標題區捷徑 ---------- */
+// 可用的功能（依權限）：取自左側選單上沒有隱藏的按鈕
+function tabInfo(){ return [...document.querySelectorAll('#sideNav button[data-tab]')].filter(b=>!b.classList.contains('hidden'))
+  .map(b=>({t:b.dataset.tab,icon:b.querySelector('i').textContent,label:b.querySelector('span').textContent})); }
+const NAV_KEY='crm_nav_mini';
+function initSideNav(){
+  let mini=false; try{ mini=localStorage.getItem(NAV_KEY)==='1'; }catch(e){}
+  document.body.classList.toggle('nav-mini',mini);
+  $('#navToggle').onclick=()=>{
+    if(window.innerWidth<=760){ document.body.classList.toggle('nav-open'); return; }
+    const m=!document.body.classList.contains('nav-mini'); document.body.classList.toggle('nav-mini',m);
+    try{ localStorage.setItem(NAV_KEY,m?'1':'0'); }catch(e){}
+  };
+  $('#sideMask').onclick=()=>document.body.classList.remove('nav-open');
+  document.querySelectorAll('#sideNav button[data-tab]').forEach(b=>b.title=b.querySelector('span').textContent);
+}
+// 個人設定（存在伺服器，換電腦也一樣）：shortcuts＝標題區捷徑；fav_companies＝我的最愛公司
+let prefs={shortcuts:[],fav_companies:[]};
+async function loadPrefs(){
+  try{ const r=await api('prefs'); prefs={shortcuts:[],fav_companies:[],...r.prefs}; }catch(e){}
+  renderShortcuts(); if(typeof favRefresh==='function') favRefresh();
+}
+async function savePref(k,v){ prefs[k]=v; await api('prefs/'+k,{method:'PUT',body:{v}}); }
+function renderShortcuts(){
+  const info=new Map(tabInfo().map(x=>[x.t,x])), list=(prefs.shortcuts||[]).filter(t=>info.has(t));
+  $('#shortcuts').innerHTML=list.map(t=>{ const x=info.get(t); return `<button type="button" data-tab="${x.t}" class="${x.t===curTab?'active':''}" title="${esc(x.label)}"><i>${x.icon}</i><span>${esc(x.label)}</span></button>`; }).join('')
+    +`<button type="button" class="sc-edit" id="btnShortcuts" title="管理捷徑：把常用的功能放在這裡">${list.length?'✎':'＋ 常用功能'}</button>`;
+}
+$('#shortcuts').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  if(b.dataset.tab) switchTab(b.dataset.tab); else shortcutManager();
+});
+function shortcutManager(){
+  const all=tabInfo(), sel=(prefs.shortcuts||[]).filter(t=>all.some(x=>x.t===t));
+  const m=openModal(`<h2>標題區捷徑</h2><div class="body"><p class="muted">勾選常用的功能，會出現在畫面最上方，一按就到。可用 ↑ ↓ 調整順序。只有你自己看得到。</p>
+    <ul class="sc-list" id="scList"></ul></div>
+    <div class="foot"><button class="btn" data-n>取消</button><button class="btn pri" data-y>儲存</button></div>`,1);
+  const draw=()=>{ const order=[...sel,...all.map(x=>x.t).filter(t=>!sel.includes(t))];
+    m.querySelector('#scList').innerHTML=order.map(t=>{ const x=all.find(y=>y.t===t), on=sel.includes(t), i=sel.indexOf(t);
+      return `<li class="${on?'on':''}"><label><input type="checkbox" data-sc="${t}" ${on?'checked':''}> <i>${x.icon}</i> ${esc(x.label)}</label>
+        ${on?`<span><button type="button" class="btn sm" data-up="${t}" ${i===0?'disabled':''}>↑</button> <button type="button" class="btn sm" data-dn="${t}" ${i===sel.length-1?'disabled':''}>↓</button></span>`:''}</li>`; }).join(''); };
+  draw();
+  m.querySelector('#scList').addEventListener('click',e=>{
+    const c=e.target.closest('[data-sc]'); if(c){ const t=c.dataset.sc; if(c.checked){ if(!sel.includes(t)) sel.push(t); } else sel.splice(sel.indexOf(t),1); draw(); return; }
+    const u=e.target.closest('[data-up]'), d=e.target.closest('[data-dn]'), t=(u||d)?.dataset[u?'up':'dn']; if(!t) return;
+    const i=sel.indexOf(t), j=u?i-1:i+1; if(j<0||j>=sel.length) return; [sel[i],sel[j]]=[sel[j],sel[i]]; draw();
+  });
+  m.querySelector('[data-n]').onclick=()=>m.remove();
+  m.querySelector('[data-y]').onclick=()=>busy(m.querySelector('[data-y]'),async()=>{ await savePref('shortcuts',[...sel]); renderShortcuts(); m.remove(); toast('已儲存捷徑'); });
 }
 
 /* ============ 名片列表 ============ */

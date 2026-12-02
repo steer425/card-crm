@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev -c wrangler.dev.jsonc --var AI_MOCK:1 --var DEV_MODE:true --var ADMIN_EMAILS:admin@example.com --port 8788",
-    "test": "node tests/run.js"
+    "test": "node tests/run.js",
+    "test:ui": "node tests/ui.js"
   },
   "devDependencies": {
     "wrangler": "4.169.1"

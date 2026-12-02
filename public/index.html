@@ -71,23 +71,36 @@
 <!-- 主畫面 -->
 <section id="appView" class="hidden">
   <header>
+    <button type="button" class="nav-toggle" id="navToggle" title="收合／展開功能選單" aria-label="功能選單">☰</button>
     <div class="brand">名片 CRM <button type="button" class="ver" id="verBtn" title="查看版本更新內容"></button></div>
-    <nav>
-      <button data-tab="cards" class="active">客戶名片</button>
-      <button data-tab="companies" id="navCompanies">公司查詢</button>
-      <button data-tab="tagco" id="navTagCo">標籤查公司</button>
-      <button data-tab="tags" id="navTags">標籤管理</button>
-      <button data-tab="add" id="navAdd">新增客戶</button>
-      <button data-tab="scan" id="navScan">掃描暫存</button>
-      <button data-tab="review" id="navReview">暫存修改</button>
-      <button data-tab="history" id="navHistory">歷史資料</button>
-      <button data-tab="users" id="navUsers">帳號管理 <span class="badge hidden" id="pendingBadge"></span></button>
-      <button data-tab="data" id="navData">資料與備份</button>
-      <button data-tab="audit" id="navAudit">操作紀錄</button>
-    </nav>
+    <div class="shortcuts" id="shortcuts"></div>
     <div class="who"><span id="whoName"></span><span class="sync" id="syncState" title="與雲端同步狀態"></span>
       <button type="button" class="btn sm" id="btnMyAcct">我的帳號</button> <button type="button" class="btn sm" id="btnLogout">登出</button></div>
   </header>
+  <div class="layout">
+  <div class="side-mask" id="sideMask"></div>
+  <!-- 左側功能選單（可收合）。新增功能時在這裡加一個按鈕，並加進 app.js 的 TABS／TAB_INFO -->
+  <aside class="side" id="sideNav">
+    <div class="side-g"><div class="side-h">名片</div>
+      <button data-tab="cards" class="active"><i>📇</i><span>客戶名片</span></button>
+      <button data-tab="add" id="navAdd"><i>➕</i><span>新增客戶</span></button></div>
+    <div class="side-g"><div class="side-h">公司</div>
+      <button data-tab="companies" id="navCompanies"><i>🏢</i><span>公司查詢</span></button>
+      <button data-tab="favs" id="navFavs"><i>⭐</i><span>我的最愛</span></button>
+      <button data-tab="comgmt" id="navComgmt"><i>🗂️</i><span>公司管理</span></button>
+      <button data-tab="tagco" id="navTagCo"><i>🔖</i><span>標籤查公司</span></button></div>
+    <div class="side-g"><div class="side-h">匯入與暫存</div>
+      <button data-tab="scan" id="navScan"><i>📷</i><span>掃描暫存</span></button>
+      <button data-tab="review" id="navReview"><i>✏️</i><span>暫存修改</span></button>
+      <button data-tab="history" id="navHistory"><i>📚</i><span>歷史資料</span></button></div>
+    <div class="side-g"><div class="side-h">設定</div>
+      <button data-tab="tags" id="navTags"><i>🏷️</i><span>標籤管理</span></button>
+      <button data-tab="cstatus" id="navCstatus"><i>🚦</i><span>聯絡狀態管理</span></button></div>
+    <div class="side-g"><div class="side-h">系統管理</div>
+      <button data-tab="users" id="navUsers"><i>👥</i><span>帳號管理</span> <span class="badge hidden" id="pendingBadge"></span></button>
+      <button data-tab="data" id="navData"><i>💾</i><span>資料與備份</span></button>
+      <button data-tab="audit" id="navAudit"><i>📜</i><span>操作紀錄</span></button></div>
+  </aside>
 
   <main>
     <!-- 客戶名片 -->
@@ -138,7 +151,7 @@
       <div class="co-grid">
         <div class="panel pad co-left">
           <input type="search" id="coSearch" placeholder="搜尋公司、姓名、標籤⋯">
-          <div class="co-opts"><label><input type="checkbox" id="coMulti"> 只看多位窗口的公司</label><span class="stat" id="coStat"></span></div>
+          <div class="co-opts"><label><input type="checkbox" id="coMulti"> 只看多位窗口的公司</label><label><input type="checkbox" id="coFav"> 只看我的最愛</label><span class="stat" id="coStat"></span></div>
           <ul class="co-tree" id="coTree"></ul>
         </div>
         <div class="co-right" id="coRight">
@@ -173,6 +186,30 @@
       <p class="muted" style="font-size:12px">點標籤或「查看名片」會列出有這個標籤的名片。改名時改成已有的標籤會自動合併；刪除標籤只會從名片上移除標籤，名片本身不會刪除。</p>
     </div>
 
+    <!-- 我的最愛（每個帳號各自一份） -->
+    <div id="tab-favs" class="hidden">
+      <div class="toolbar"><input type="search" id="fvFind" placeholder="在我的最愛裡搜尋"><span class="stat" id="fvStat"></span></div>
+      <div class="panel" id="favList"></div>
+      <p class="muted" style="font-size:12px">在「公司查詢」選一家公司後按「☆ 加入我的最愛」就會出現在這裡。我的最愛只有你自己看得到。</p>
+    </div>
+
+    <!-- 公司管理：聯絡狀態、備註 -->
+    <div id="tab-comgmt" class="hidden">
+      <div class="toolbar"><input type="search" id="cmFind" placeholder="搜尋公司、窗口、備註">
+        <select id="cmStatus" title="依聯絡狀態篩選"><option value="">全部聯絡狀態</option></select>
+        <label class="muted"><input type="checkbox" id="cmFav"> 只看我的最愛</label>
+        <span class="stat" id="cmStat"></span><span class="spacer"></span><button class="btn" id="cmToStatus">聯絡狀態管理</button></div>
+      <div class="panel" id="comList"></div>
+      <p class="muted" style="font-size:12px">公司由名片自動歸戶（同「公司查詢」）。點一家公司可修改聯絡狀態與備註；聯絡狀態的選項在「聯絡狀態管理」設定。</p>
+    </div>
+
+    <!-- 聯絡狀態管理（CRUD） -->
+    <div id="tab-cstatus" class="hidden">
+      <div class="toolbar"><span class="stat" id="csStat"></span><span class="spacer"></span><button class="btn pri" id="btnCsNew">＋ 新增聯絡狀態</button></div>
+      <div class="panel" id="csList"></div>
+      <p class="muted" style="font-size:12px">改名會一起更新使用這個狀態的公司；刪除狀態後，原本是這個狀態的公司會變成「未設定」。</p>
+    </div>
+
     <!-- 歷史資料：PDF 拆成單張名片影像 → 與 CSV／Excel 資料對照 → 檢查重複後存檔 -->
     <div id="tab-history" class="hidden">
       <div class="panel pad hs-step">
@@ -204,6 +241,14 @@
         <div class="progress hidden" id="hsProg2"><div></div><span></span></div>
         <div class="panel" id="hsMatch"></div>
         <div class="toolbar" style="margin-top:10px"><span class="stat" id="hsMatchStat"></span><span class="spacer"></span><button class="btn pri" id="hsSave" disabled>確認並儲存</button></div>
+      </div>
+      <div class="panel pad hs-step">
+        <h3 class="h">暫存資料清空</h3>
+        <p class="muted">清掉歷史資料匯入留下、還沒存檔的暫存名片與影像（已存成客戶名片的不受影響）。整批都沒存過名片的批次會一起刪除。</p>
+        <div class="toolbar"><label class="muted"><input type="checkbox" id="hsClrAll"> 也顯示一般掃描的暫存批次</label><span class="spacer"></span>
+          <button class="btn danger" id="hsClearAll" disabled>清空全部（列出的批次）…</button></div>
+        <div class="progress hidden" id="hsProg3"><div></div><span></span></div>
+        <div id="hsClrList"></div>
       </div>
     </div>
 
@@ -338,6 +383,7 @@
       <div class="panel" id="auditList"></div>
     </div>
   </main>
+  </div>
 </section>
 
 <div id="modalRoot"></div>
@@ -353,5 +399,6 @@
 <script src="vendor/qrcode.js"></script>
 <script src="scan.js"></script>
 <script src="history.js"></script>
+<script src="company.js"></script>
 </body>
 </html>

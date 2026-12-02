@@ -21,12 +21,9 @@ label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
 /* 主畫面 */
 header{background:#1d2b3a;color:#fff;display:flex;align-items:center;gap:16px;padding:0 20px;height:54px;position:sticky;top:0;z-index:5}
 header .brand{font-weight:bold;font-size:16px}
-header nav{display:flex;gap:4px;flex:1}
-header nav button{background:none;border:0;color:#c9d4df;padding:8px 12px;border-radius:6px;cursor:pointer}
-header nav button.active,header nav button:hover{background:rgba(255,255,255,.12);color:#fff}
 header .who{font-size:13px;color:#c9d4df;display:flex;gap:8px;align-items:center}
 header .who .btn{background:transparent;color:#fff;border-color:rgba(255,255,255,.3)}
-main{padding:20px;max-width:1500px;margin:0 auto}
+main{padding:20px;max-width:1500px;margin:0 auto;flex:1;min-width:0}
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
 .toolbar input[type=search]{max-width:320px}
 .toolbar select{width:auto}
@@ -62,7 +59,6 @@ td.actions,td.nw{white-space:nowrap}
 .cards-sec h3{margin:20px 0 8px;font-size:15px}
 @media (max-width:760px){
   header{flex-wrap:wrap;height:auto;padding:8px 12px;gap:6px}
-  header nav{order:3;flex-basis:100%}
   main{padding:12px}
   .grid{grid-template-columns:1fr}.grid .span2,.grid .span3{grid-column:auto}
   .toolbar input[type=search]{max-width:none}
@@ -93,7 +89,6 @@ textarea{resize:vertical}
 a.btn{text-decoration:none;display:inline-block}
 @media (max-width:900px){.scan-grid{grid-template-columns:1fr}}
 /* ===== v1.1.0 ===== */
-header nav{overflow-x:auto;scrollbar-width:none}
 header .brand{display:flex;align-items:center;gap:8px;white-space:nowrap}
 .ver{background:rgba(255,255,255,.14);color:#dfe8f1;border:0;border-radius:10px;padding:2px 8px;font-size:12px;cursor:pointer}
 .ver:hover{background:rgba(255,255,255,.25);color:#fff}
@@ -193,7 +188,6 @@ tr.clickable{cursor:pointer}
 .scan-prompt.editing{border-color:#b48be0;background:#f8f2ff}
 .thumb.editing{border-color:#8f5cd6;box-shadow:0 0 0 2px #e4d5f7}
 @media (max-width:760px){ .side-grid{grid-template-columns:1fr} }
-header nav button{white-space:nowrap;flex-shrink:0}
 /* ===== v1.3.0 全文字 ===== */
 .rv-modes{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:14px 0 8px}
 .rv-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:16px;align-items:start}
@@ -262,7 +256,7 @@ input.flash,textarea.flash{background:#e3f6e9;transition:background .2s}
 .co-grid{display:grid;grid-template-columns:300px minmax(0,1fr);gap:14px;align-items:start}
 .co-left{position:sticky;top:10px;max-height:calc(100vh - 90px);display:flex;flex-direction:column}
 .co-left input[type=search]{width:100%;box-sizing:border-box;padding:8px 9px;border:1px solid var(--line);border-radius:6px}
-.co-opts{display:flex;justify-content:space-between;align-items:center;font-size:12px;margin:6px 0;color:var(--muted)}
+.co-opts{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 10px;font-size:12px;margin:6px 0;color:var(--muted)}
 .co-tree{list-style:none;margin:0;padding:0;overflow:auto;flex:1}
 .co-tree ul{list-style:none;margin:0 0 4px 22px;padding:0;border-left:1px dashed var(--line)}
 .co-node{display:flex;align-items:center;gap:4px;padding:5px 6px;border-radius:6px;cursor:pointer}
@@ -415,3 +409,54 @@ table.lv-fixed td,table.lv-fixed th{overflow:hidden;text-overflow:ellipsis;word-
 .cl-thumb{width:80px;aspect-ratio:1.75;object-fit:cover;border:1px solid var(--line);border-radius:4px;display:block;background:#f1f3f6}
 .cl-noimg{display:inline-block;width:80px;text-align:center;font-size:11px;color:var(--muted);background:#f6f7f9;border-radius:4px;line-height:44px}
 @media (max-width:760px){ .cl-thumb,.cl-noimg{width:64px} .cl-noimg{line-height:36px} }
+
+/* v1.13.0 左側功能選單（可收合）＋標題區捷徑 */
+.layout{display:flex;align-items:flex-start}
+.side{width:190px;flex-shrink:0;background:#24364a;position:sticky;top:54px;height:calc(100vh - 54px);overflow-y:auto;padding:8px 6px 20px;scrollbar-width:thin}
+.side-g{margin-bottom:6px}
+.side-h{font-size:11px;color:#8fa3b8;padding:8px 10px 4px;letter-spacing:.05em;white-space:nowrap}
+.side button{display:flex;align-items:center;gap:8px;width:100%;background:none;border:0;color:#c9d4df;padding:8px 10px;border-radius:6px;cursor:pointer;text-align:left;font-size:14px;white-space:nowrap}
+.side button i{font-style:normal;width:20px;text-align:center;flex-shrink:0}
+.side button:hover{background:rgba(255,255,255,.08);color:#fff}
+.side button.active{background:#2f6fdb;color:#fff}
+.side button .badge{margin-left:auto}
+body.nav-mini .side{width:56px}
+body.nav-mini .side button span,body.nav-mini .side-h{display:none}
+body.nav-mini .side button{justify-content:center;padding:9px 0}
+body.nav-mini .side-g{border-top:1px solid rgba(255,255,255,.08);padding-top:4px}
+.nav-toggle{background:none;border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:6px;font-size:18px;line-height:1;padding:5px 9px;cursor:pointer}
+.nav-toggle:hover{background:rgba(255,255,255,.12)}
+.shortcuts{display:flex;gap:4px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;align-items:center}
+.shortcuts button{display:flex;align-items:center;gap:5px;background:none;border:0;color:#c9d4df;padding:6px 10px;border-radius:6px;cursor:pointer;white-space:nowrap;flex-shrink:0;font-size:13px}
+.shortcuts button i{font-style:normal}
+.shortcuts button.active,.shortcuts button:hover{background:rgba(255,255,255,.12);color:#fff}
+.shortcuts .sc-edit{border:1px dashed rgba(255,255,255,.3);color:#9fb2c6}
+.sc-list{list-style:none;margin:0;padding:0;max-height:55vh;overflow:auto}
+.sc-list li{display:flex;align-items:center;justify-content:space-between;padding:6px 8px;border-bottom:1px solid #eef1f4}
+.sc-list li.on{background:#f2f7ff}
+.sc-list i{font-style:normal}
+.side-mask{display:none}
+@media (max-width:760px){
+  header{flex-wrap:wrap}
+  header .who{margin-left:auto}
+  header .who #whoName{display:none}
+  .shortcuts{order:5;flex-basis:100%}
+  .shortcuts button span{display:none}
+  .shortcuts button i{font-size:17px}
+  .side{position:fixed;left:0;top:0;height:100vh;z-index:30;width:230px;transform:translateX(-100%);transition:transform .2s;padding-top:14px}
+  body.nav-open .side{transform:none}
+  body.nav-open .side-mask{display:block;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:29}
+  body.nav-mini .side{width:230px} body.nav-mini .side button span,body.nav-mini .side-h{display:revert} body.nav-mini .side button{justify-content:flex-start;padding:8px 10px}
+}
+/* 聯絡狀態顏色、我的最愛 */
+.st{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;white-space:nowrap;border:1px solid transparent}
+.st-gray{background:#eef0f3;color:#555}.st-blue{background:#e3eeff;color:#1d55b8}.st-green{background:#e1f5e6;color:#1d7a35}
+.st-orange{background:#fff0dc;color:#a55a00}.st-red{background:#fde6e6;color:#b42323}.st-purple{background:#f0e6fb;color:#6b2fae}.st-teal{background:#dff5f3;color:#11756b}
+.st-none{color:#999}
+.fav-btn{background:none;border:1px solid #d6dbe1;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:13px}
+.fav-btn.on{color:#c48a00;border-color:#e8c45c;background:#fff8e1}
+.co-tree .fav{color:#e0a800;margin-right:2px}
+.fv-who{font-size:12px;line-height:1.6}
+.fv-who a{color:#1d55b8;text-decoration:none}
+.co-status{display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;font-size:13px}
+@media (max-width:420px){ header .who .sync{font-size:0} header .who .sync::first-letter{font-size:13px} }
