@@ -36,7 +36,8 @@ const STATUS_NAMES = {pending:'待審核', approved:'已核准', rejected:'已�
 const ACTION_NAMES = {card_create:'新增名片',card_update:'修改名片',card_delete:'刪除名片',card_import:'匯入名片',
   user_apply:'申請帳號',user_approve:'核准帳號',user_reject:'拒絕申請',user_disable:'停用帳號',user_reset:'改回待審',user_update:'修改帳號',
   user_delete:'刪除帳號',user_add:'加入帳號',user_bootstrap_admin:'初始管理員',backup_create:'手動備份',backup_download:'下載備份',backup_restore:'還原備份',
-  card_image:'更換名片圖片/照片',scan_batch_create:'建立掃描批號',scan_item_discard:'捨棄暫存名片'};
+  card_image:'更換名片圖片/照片',scan_batch_create:'建立掃描批號',scan_item_discard:'捨棄暫存名片',
+  login:'登入',login_fail:'登入失敗',password_change:'設定/修改密碼',password_reset:'重設密碼'};
 
 /* ---------- 工具 ---------- */
 const $=s=>document.querySelector(s);
@@ -44,7 +45,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove('show'),2400)}
 function today(){const d=new Date();return d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')}
 const fmtTime=t=>t?new Date(t).toLocaleString('zh-TW',{hour12:false}):'—';
-function show(id){['#bootView','#applyView','#appView'].forEach(x=>$(x).classList.toggle('hidden',x!==id))}
+function show(id){['#bootView','#loginView','#registerView','#applyView','#appView'].forEach(x=>$(x).classList.toggle('hidden',x!==id))}
 
 // 本機測試：<img> 帶不了標頭，同步寫一份 cookie
 try{const dev=localStorage.getItem('crm_dev_email'); if(dev) document.cookie='crm_dev_email='+encodeURIComponent(dev)+'; path=/; SameSite=Strict';}catch(e){}
@@ -63,6 +64,7 @@ async function api(path,opt={}){
     throw Object.assign(new Error('伺服器回應異常（'+r.status+'）'),{status:r.status});
   }
   const data=await r.json();
+  if(r.status===401&&me&&!opt.noExpire) sessionExpired();
   if(!r.ok) throw Object.assign(new Error(data.error||('錯誤 '+r.status)),{status:r.status,data});
   return data;
 }
@@ -85,7 +87,7 @@ function confirmBox(msg,onYes,yesText='確定刪除'){
 async function busy(btn,fn){ if(btn){btn.disabled=true;} try{ return await fn(); } catch(e){ alertBox(e.message); } finally{ if(btn) btn.disabled=false; } }
 
 /* ---------- 狀態 ---------- */
-let me=null, myEmail='', cards=[], cardVersion=0, loadedOnce=false;
+let via='', me=null, myEmail='', cards=[], cardVersion=0, loadedOnce=false;
 const canEdit=()=>me&&(me.role==='admin'||me.role==='editor');
 const isAdmin=()=>me&&me.role==='admin';
 
@@ -94,16 +96,85 @@ async function boot(){
   show('#bootView');
   let r;
   try{ r=await api('me'); }
-  catch(e){ $('#bootMsg').textContent=e.message; return; }
-  myEmail=r.email; me=r.user;
+  catch(e){ if(e.status===401){ showLogin(); return; } $('#bootMsg').textContent=e.message; return; }
+  myEmail=r.email; me=r.user; via=r.via||'';
   if(!me||me.status!=='approved'){ showApply(); return; }
   await enterApp();
+  if(me.must_change) myAccount(true);
+}
+let expiredShown=false;
+function sessionExpired(){
+  if(expiredShown) return; expiredShown=true;
+  const m=openModal('<h2>請重新登入</h2><div class="body">登入已逾時或已在其他地方登出，請重新登入。</div><div class="foot"><button class="btn pri" data-x>重新登入</button></div>',1);
+  m.dataset.locked='1'; m.querySelector('[data-x]').onclick=()=>location.reload();
+}
+async function logout(){
+  try{ await api('logout',{method:'POST',body:{},noExpire:1}); }catch(e){}
+  if(via==='access') location.href='/cdn-cgi/access/logout'; else location.reload();
+}
+
+/* ---------- 帳號密碼登入／申請帳號 ---------- */
+function showLogin(msg){
+  show('#loginView'); $('#lgErr').textContent=msg||''; setTimeout(()=>$('#lgUser').focus(),30);
+}
+$('#loginForm').addEventListener('submit',async e=>{
+  e.preventDefault(); const b=$('#lgSubmit'); if(b.disabled) return; b.disabled=true; $('#lgErr').textContent='';
+  try{ await api('login',{method:'POST',body:{username:$('#lgUser').value.trim(),password:$('#lgPass').value},noExpire:1}); $('#lgPass').value=''; await boot(); }
+  catch(err){ $('#lgErr').textContent=err.message; $('#lgPass').select(); }
+  finally{ b.disabled=false; }
+});
+$('#toRegister').onclick=e=>{ e.preventDefault(); show('#registerView'); $('#rgDone').classList.add('hidden'); $('#rgFields').classList.remove('hidden'); $('#rgErr').textContent=''; $('#rgUser').focus(); };
+$('#toLogin').onclick=e=>{ e.preventDefault(); showLogin(); };
+$('#registerForm').addEventListener('submit',async e=>{
+  e.preventDefault(); const b=$('#rgSubmit'); if(b.disabled) return; $('#rgErr').textContent='';
+  if($('#rgPass').value!==$('#rgPass2').value){ $('#rgErr').textContent='兩次輸入的密碼不一樣'; return; }
+  b.disabled=true;
+  try{
+    await api('register',{method:'POST',noExpire:1,body:{username:$('#rgUser').value.trim(),password:$('#rgPass').value,display:$('#rgName').value,email:$('#rgEmail').value.trim(),
+      company:$('#rgCompany').value,dept:$('#rgDept').value,phone:$('#rgPhone').value,reason:$('#rgReason').value}});
+    const user=$('#rgUser').value.trim();
+    $('#registerForm').reset(); $('#rgFields').classList.add('hidden');
+    const d=$('#rgDone'); d.classList.remove('hidden');
+    d.innerHTML=`申請已送出！帳號名稱：<b>${esc(user)}</b><br>管理員核准後，就能用這組帳號密碼登入。<br><br><a href="#" id="rgBack">返回登入畫面</a>`;
+    $('#rgBack').onclick=ev=>{ ev.preventDefault(); showLogin(); $('#lgUser').value=user; };
+  }catch(err){ $('#rgErr').textContent=err.message; }
+  finally{ b.disabled=false; }
+});
+
+/* ---------- 我的帳號（設定帳號名稱／修改密碼） ---------- */
+function myAccount(force){
+  const hasPw=me.has_password, mc=force||me.must_change;
+  const m=openModal(`<h2>我的帳號</h2><div class="body">
+    ${mc?'<div class="notice">您目前使用的是管理員給的臨時密碼，請先設定您自己的新密碼。</div>':''}
+    ${!hasPw?'<div class="notice">請設定帳號名稱和密碼，之後就能直接用帳號密碼登入。</div>':''}
+    <div class="field"><label>Email</label><input type="text" value="${esc(myEmail)}" readonly></div>
+    <div class="field"><label for="maUser">帳號名稱（登入用）</label><input type="text" id="maUser" value="${esc(me.username||'')}" maxlength="30" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="3～30 個英文字母、數字或 . _ -"></div>
+    ${hasPw?'<div class="field"><label for="maCur">目前的密碼</label><input type="password" id="maCur" autocomplete="current-password" maxlength="100"></div>':''}
+    <div class="field"><label for="maNew">新密碼</label><input type="password" id="maNew" autocomplete="new-password" maxlength="100" placeholder="至少 8 個字，需有英文字母和數字"></div>
+    <div class="field"><label for="maNew2">再輸入一次新密碼</label><input type="password" id="maNew2" autocomplete="new-password" maxlength="100"></div>
+    <div class="err" id="maErr"></div></div>
+    <div class="foot">${mc?'<button class="btn" data-out>登出</button>':'<button class="btn" data-n>取消</button>'}<button class="btn pri" data-y>儲存</button></div>`,1);
+  if(mc){ m.dataset.locked='1'; m.querySelector('[data-out]').onclick=logout; } else m.querySelector('[data-n]').onclick=()=>m.remove();
+  const err=m.querySelector('#maErr');
+  m.querySelector('[data-y]').onclick=async()=>{
+    const b=m.querySelector('[data-y]'); err.textContent='';
+    const nw=m.querySelector('#maNew').value;
+    if(nw!==m.querySelector('#maNew2').value){ err.textContent='兩次輸入的新密碼不一樣'; return; }
+    b.disabled=true;
+    try{
+      const r=await api('me/password',{method:'PUT',body:{username:m.querySelector('#maUser').value.trim(),current:hasPw?m.querySelector('#maCur').value:'',password:nw}});
+      me.username=r.username; me.has_password=true; me.must_change=false;
+      m.remove(); alertBox('已儲存。之後請用以下帳號名稱和新密碼登入：\n帳號名稱：'+r.username);
+    }catch(e){ err.textContent=e.message; }
+    finally{ b.disabled=false; }
+  };
 }
 
 /* ---------- 申請 ---------- */
 function showApply(){
   show('#applyView');
   $('#apEmail').textContent=myEmail;
+  $('#apLogout').onclick=e=>{ e.preventDefault(); logout(); };
   const st=$('#apStatus'), u=me;
   $('#apFields').classList.remove('hidden');
   if(u){ $('#apName').value=u.display||''; $('#apCompany').value=u.company||''; $('#apDept').value=u.dept||''; $('#apPhone').value=u.phone||''; $('#apReason').value=u.reason||''; }
@@ -127,6 +198,7 @@ async function enterApp(){
   ['#navAdd','#navScan','#navReview'].forEach(s=>$(s).classList.toggle('hidden',!canEdit()));
   ['#navUsers','#navData','#navAudit'].forEach(s=>$(s).classList.toggle('hidden',!isAdmin()));
   $('#btnAdd').classList.toggle('hidden',!canEdit());
+  $('#btnLogout').onclick=logout; $('#btnMyAcct').onclick=()=>myAccount(false);
   buildAddForm();
   switchTab(location.hash.slice(1)||'cards');
   await loadCards(true);
@@ -437,19 +509,23 @@ async function refreshPending(){
 }
 async function renderUsers(){
   try{ await refreshPending(); }catch(e){}
-  $('#userBody').innerHTML=usersCache.length?usersCache.map(u=>`<tr><td>${esc(u.email)}</td><td>${esc(u.display)}</td>
+  $('#userBody').innerHTML=usersCache.length?usersCache.map(u=>`<tr><td>${esc(u.email)}</td><td>${u.username?esc(u.username):'<span class="muted">—</span>'}${u.username&&!u.has_password?'<br><span class="muted">未設密碼</span>':''}${u.must_change?'<br><span class="muted">臨時密碼</span>':''}</td><td>${esc(u.display)}</td>
     <td class="hide-m">${esc([u.company,u.dept].filter(Boolean).join(' / '))}${u.phone?'<br><span class="muted">'+esc(u.phone)+'</span>':''}${u.reason?'<br><span class="muted">申請原因：'+esc(u.reason)+'</span>':''}</td>
     <td>${ROLE_NAMES[u.role]||esc(u.role)}</td><td class="st-${esc(u.status)}">${STATUS_NAMES[u.status]||esc(u.status)}</td>
     <td class="muted hide-m nw">${esc(fmtTime(u.applied_at))}</td><td class="muted hide-m nw">${esc(fmtTime(u.last_seen))}</td>
-    <td class="actions">${u.status==='pending'?`<button class="btn sm pri" data-approve="${esc(u.email)}">核准</button> <button class="btn sm danger" data-reject="${esc(u.email)}">拒絕</button> `:''}<button class="btn sm" data-ue="${esc(u.email)}">編輯</button>
+    <td class="actions">${u.status==='pending'?`<button class="btn sm pri" data-approve="${esc(u.email)}">核准</button> <button class="btn sm danger" data-reject="${esc(u.email)}">拒絕</button> `:''}<button class="btn sm" data-ue="${esc(u.email)}">編輯</button>${u.username?` <button class="btn sm" data-rp="${esc(u.email)}">重設密碼</button>`:''}
     ${u.email!==myEmail?` <button class="btn sm danger" data-ud="${esc(u.email)}">刪除</button>`:''}</td></tr>`).join('')
-    :'<tr><td colspan="8" class="muted" style="text-align:center;padding:30px">沒有帳號</td></tr>';
+    :'<tr><td colspan="9" class="muted" style="text-align:center;padding:30px">沒有帳號</td></tr>';
 }
 $('#userBody').addEventListener('click',e=>{
   const b=e.target.closest('button'); if(!b||!isAdmin()) return;
   if(b.dataset.approve) userDialog(b.dataset.approve,'approve');
   if(b.dataset.reject) userDialog(b.dataset.reject,'reject');
   if(b.dataset.ue) userDialog(b.dataset.ue,'edit');
+  if(b.dataset.rp){ const em=b.dataset.rp, u=usersCache.find(x=>x.email===em);
+    confirmBox(`確定重設「${u?.display||em}」（帳號 ${u?.username||''}）的密碼？\n系統會產生一組臨時密碼，對方原本的密碼和所有登入都會失效。`,()=>busy(null,async()=>{
+      const r=await api('users/'+encodeURIComponent(em)+'/reset-password',{method:'POST',body:{}}); await renderUsers(); showTempPassword(r.username,r.temp);
+    }),'重設密碼'); }
   if(b.dataset.ud){ const em=b.dataset.ud; confirmBox(`確定刪除帳號「${em}」？\n對方之後若再登入，會需要重新申請。`,()=>busy(null,async()=>{await api('users/'+encodeURIComponent(em),{method:'DELETE'});await renderUsers();toast('帳號已刪除')})); }
 });
 function userDialog(email,mode){
@@ -457,6 +533,7 @@ function userDialog(email,mode){
   const title={approve:'核准申請',reject:'拒絕申請',edit:'編輯帳號'}[mode];
   const m=openModal(`<h2>${title}：${esc(u.email)}</h2><div class="body">
     <div class="field"><label>姓名</label><input type="text" id="uDisp" value="${esc(u.display)}" maxlength="50"></div>
+    ${mode==='edit'?`<div class="field"><label>帳號名稱（登入用）</label><input type="text" id="uUser" value="${esc(u.username||'')}" maxlength="30" autocapitalize="off" spellcheck="false" placeholder="3～30 個英文字母、數字或 . _ -"></div>`:''}
     ${mode!=='reject'?`<div class="field"><label>角色</label><select id="uRole">${Object.entries(ROLE_NAMES).map(([k,v])=>`<option value="${k}" ${(mode==='approve'?'viewer':u.role)===k?'selected':''}>${v}</option>`).join('')}</select></div>`:''}
     ${mode==='edit'?`<div class="field"><label>狀態</label><select id="uStatus">${Object.entries(STATUS_NAMES).map(([k,v])=>`<option value="${k}" ${u.status===k?'selected':''}>${v}</option>`).join('')}</select></div>`:''}
     ${mode==='reject'?'<div class="field"><label>拒絕原因（會顯示給申請人）</label><input type="text" id="uNote" maxlength="300"></div>':''}
@@ -467,7 +544,7 @@ function userDialog(email,mode){
     const body={display:m.querySelector('#uDisp').value};
     if(mode==='approve'){ body.status='approved'; body.role=m.querySelector('#uRole').value; }
     if(mode==='reject'){ body.status='rejected'; body.review_note=m.querySelector('#uNote').value; }
-    if(mode==='edit'){ body.role=m.querySelector('#uRole').value; body.status=m.querySelector('#uStatus').value; }
+    if(mode==='edit'){ body.role=m.querySelector('#uRole').value; body.status=m.querySelector('#uStatus').value; body.username=m.querySelector('#uUser').value.trim(); }
     try{ await api('users/'+encodeURIComponent(email),{method:'PUT',body}); }
     catch(e){ m.querySelector('#uErr').textContent=e.message; return; }
     m.remove(); await renderUsers(); toast(mode==='approve'?'已核准':mode==='reject'?'已拒絕':'已儲存');
@@ -476,19 +553,31 @@ function userDialog(email,mode){
 }
 $('#btnAddUser').onclick=()=>{
   const m=openModal(`<h2>直接加入帳號</h2><div class="body">
-    <p class="muted" style="margin-top:0">加入後對方用這個 Email 登入就能直接使用，不必再申請。</p>
+    <p class="muted" style="margin-top:0">填了帳號名稱，系統會產生一組臨時密碼，請轉交給對方；對方第一次登入後會被要求改成自己的密碼。</p>
     <div class="field"><label>Email</label><input type="email" id="nuEmail"></div>
+    <div class="field"><label>帳號名稱（登入用）</label><input type="text" id="nuUser" maxlength="30" autocapitalize="off" spellcheck="false" placeholder="3～30 個英文字母、數字或 . _ -"></div>
     <div class="field"><label>姓名</label><input type="text" id="nuDisp" maxlength="50"></div>
     <div class="field"><label>角色</label><select id="nuRole">${Object.entries(ROLE_NAMES).map(([k,v])=>`<option value="${k}" ${k==='editor'?'selected':''}>${v}</option>`).join('')}</select></div>
     <div class="err" id="nuErr"></div></div>
     <div class="foot"><button class="btn" data-n>取消</button><button class="btn pri" data-y>加入</button></div>`,1);
   m.querySelector('[data-n]').onclick=()=>m.remove();
   m.querySelector('[data-y]').onclick=()=>busy(m.querySelector('[data-y]'),async()=>{
-    try{ await api('users',{method:'POST',body:{email:m.querySelector('#nuEmail').value,display:m.querySelector('#nuDisp').value,role:m.querySelector('#nuRole').value}}); }
+    let r;
+    try{ r=await api('users',{method:'POST',body:{email:m.querySelector('#nuEmail').value,username:m.querySelector('#nuUser').value.trim(),display:m.querySelector('#nuDisp').value,role:m.querySelector('#nuRole').value}}); }
     catch(e){ m.querySelector('#nuErr').textContent=e.message; return; }
-    m.remove(); await renderUsers(); toast('已加入');
+    m.remove(); await renderUsers(); if(r.temp) showTempPassword(r.username,r.temp); else toast('已加入');
   });
 };
+
+function showTempPassword(username,temp){
+  const m=openModal(`<h2>臨時密碼</h2><div class="body">
+    <p>請把以下帳號和臨時密碼轉交給對方。<b>這組密碼只會顯示這一次</b>，對方第一次登入後會被要求改成自己的密碼。</p>
+    <div class="temp-pw">帳號名稱：<b>${esc(username)}</b><br>臨時密碼：<b class="mono" id="tpVal">${esc(temp)}</b></div></div>
+    <div class="foot"><button class="btn" data-c>複製</button><button class="btn pri" data-x>我已記下</button></div>`,1);
+  m.dataset.locked='1';
+  m.querySelector('[data-c]').onclick=()=>{ navigator.clipboard?.writeText(`帳號名稱：${username}\n臨時密碼：${temp}`).then(()=>toast('已複製'),()=>toast('無法複製，請手動抄寫')); };
+  m.querySelector('[data-x]').onclick=()=>m.remove();
+}
 
 /* ============ 匯入 / 匯出 / 備份 ============ */
 function download(name,text,type){const b=new Blob([text],{type});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}

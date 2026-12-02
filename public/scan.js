@@ -290,8 +290,10 @@ $('#rvBatchSel').onchange=e=>rvSelectBatch(e.target.value);
 $('#rvList').addEventListener('click',async e=>{ const b=e.target.closest('[data-rv]'); if(!b) return; await rvAutoSave(); rvOpen(b.dataset.rv); });
 
 function rvForm(){ return $('#rvForm'); }
+let rvMode=lsGet('crm_rv_mode')==='full'?'full':'map', rvPick='';
 function rvOpen(id){
-  rvCur=rvItems.find(i=>i.id===id)||null; rvDirty=false; rvRenderList();
+  if(!rvCur||rvCur.id!==id) rvDirty=false;
+  rvCur=rvItems.find(i=>i.id===id)||null; rvPick=''; rvRenderList();
   const ed=$('#rvEditor');
   if(!rvCur){ ed.innerHTML='<p class="muted">這個批號還沒有名片。</p>'; return; }
   const it=rvCur, idx=rvItems.indexOf(it), saved=it.status==='saved';
@@ -303,10 +305,15 @@ function rvOpen(id){
     <div class="rv-imgs">${[['front','正面'],['back','背面']].map(([k,l])=>`<div><div class="muted">${l}</div>${it[k]?`<img src="${imgUrl(it[k])}" alt="${l}" data-zoom="${esc(it[k])}" data-zt="${l}">`:'<div class="ph">無</div>'}
       ${saved?'':`<button class="btn sm" data-replace="${k}">${it[k]?'更換':'上傳'}${l}</button>`}</div>`).join('')}</div>
     ${saved?`<div class="ok-box">這張已存成客戶名片。<a href="#" data-open="${esc(it.card_id)}">開啟客戶名片 ${esc(it.card_id)}</a></div>`:`
-    <h3 class="h">辨識結果 ${it.ocr?'<span class="muted">（選擇每一行要放到哪個欄位）</span>':''}</h3>
-    ${lines.length?`<div class="rv-lines">${lines.map((l,i)=>`<div class="ocr-line ${l.f?'used':''}"><span class="txt">${esc(l.t)}</span>
-      <select data-li="${i}">${MAP_FIELDS.map(([k,v])=>`<option value="${k}" ${k===l.f?'selected':''}>${v}</option>`).join('')}</select></div>`).join('')}</div>`
+    ${lines.length?`<div class="rv-modes"><button type="button" class="btn sm ${rvMode==='map'?'pri':''}" data-mode="map">欄位辨識</button><button type="button" class="btn sm ${rvMode==='full'?'pri':''}" data-mode="full">全文字</button>
+      <span class="muted">${rvMode==='map'?'每一行選擇要放到哪個欄位':'左邊是名片上辨識到的全部文字，可複製到右邊欄位'}</span></div>`
       :`<p class="muted">${it.ocr?'沒有辨識到文字，請直接在下方輸入。':'尚未辨識。'} <button class="btn sm" data-ocr>${it.ocr?'重新辨識':'立即辨識'}</button></p>`}
+    <div class="${lines.length&&rvMode==='full'?'rv-split':''}">
+    ${!lines.length?'':rvMode==='map'?`<div class="rv-lines">${lines.map((l,i)=>`<div class="ocr-line ${l.f?'used':''}"><span class="txt">${esc(l.t)}</span>
+      <select data-li="${i}">${MAP_FIELDS.map(([k,v])=>`<option value="${k}" ${k===l.f?'selected':''}>${v}</option>`).join('')}</select></div>`).join('')}</div>`
+      :`<div class="rv-full"><div class="ft-hint">點一行文字（變藍色），再點右邊的欄位就會填入。也可以只選取一部分文字複製貼上，或直接拖曳到欄位。</div>
+        ${[['front','正面'],['back','背面']].filter(([k])=>(it.ocr[k]||[]).length).map(([k,l])=>`<div class="ft-side">${l}</div>${it.ocr[k].map(t=>`<div class="ft-line" draggable="true" data-ft="${esc(t)}"><span class="ft-t">${esc(t)}</span><button type="button" class="ft-copy" data-copy="${esc(t)}" title="複製這一行">複製</button></div>`).join('')}`).join('')}
+        <textarea class="ft-all" rows="4" readonly title="全部文字，可自由選取">${esc([...(it.ocr.front||[]),...(it.ocr.back||[])].join('\n'))}</textarea></div>`}
     <form id="rvForm"><h3 class="h">客戶資料</h3><div class="grid">${fieldInputs(d,{idHint:'留空自動編號',sfx:'Rv'})}</div>
       <div class="err" id="rvErr"></div><div id="rvDup"></div>
       <div class="toolbar" style="margin-top:12px">
@@ -315,7 +322,7 @@ function rvOpen(id){
         <span class="spacer"></span><span class="stat" id="rvSaveState"></span>
         <button type="button" class="btn" data-draft>暫存修改</button>
         <button type="submit" class="btn pri">存檔為客戶名片</button>
-      </div></form>`}`;
+      </div></form></div>`}`;
   if(!saved){
     const fm=rvForm();
     ed.querySelectorAll('[data-li]').forEach(s=>s.onchange=()=>{
@@ -325,14 +332,27 @@ function rvOpen(id){
       rvDirty=true; rvDupCheck();
     });
     fm.addEventListener('input',()=>{ rvDirty=true; $('#rvSaveState').textContent='尚未儲存'; rvDupCheck(); });
+    // 全文字：先點一行，再點欄位就填入
+    fm.addEventListener('click',e=>{
+      const el=e.target.closest('input[type=text],textarea'); if(!el||!rvPick) return;
+      const v=cleanFor(el.name,rvPick);
+      el.value=!el.value?v:el.tagName==='TEXTAREA'?el.value+'\n'+v:el.value+' '+v;
+      rvPick=''; ed.querySelectorAll('.ft-line.on').forEach(x=>x.classList.remove('on'));
+      el.dispatchEvent(new Event('input',{bubbles:true})); el.classList.add('flash'); setTimeout(()=>el.classList.remove('flash'),600);
+    });
+    ed.querySelectorAll('.ft-line').forEach(l=>l.addEventListener('dragstart',e=>e.dataTransfer.setData('text/plain',l.dataset.ft)));
     fm.addEventListener('submit',e=>{ e.preventDefault(); rvSave(fm.querySelector('[type=submit]')); });
     rvDupCheck();
   }
 }
 function rvDupCheck(){ const fm=rvForm(); if(fm) $('#rvDup').innerHTML=dupHtml(dupHits(readForm(fm))); }
 $('#rvEditor').addEventListener('click',async e=>{
-  const t=e.target.closest('[data-nav],[data-zoom],[data-replace],[data-ocr],[data-discard],[data-draft],[data-open]'); if(!t||!rvCur) return;
-  if(t.dataset.nav){ const i=rvItems.indexOf(rvCur)+ +t.dataset.nav; if(rvItems[i]){ await rvAutoSave(); rvOpen(rvItems[i].id); } }
+  const t=e.target.closest('[data-nav],[data-zoom],[data-replace],[data-ocr],[data-discard],[data-draft],[data-open],[data-mode],[data-copy],.ft-line'); if(!t||!rvCur) return;
+  if(t.dataset.mode){ if(t.dataset.mode===rvMode) return; await rvAutoSave(); rvMode=t.dataset.mode; lsSet('crm_rv_mode',rvMode); rvOpen(rvCur.id); }
+  else if(t.dataset.copy!==undefined){ try{ await navigator.clipboard.writeText(t.dataset.copy); toast('已複製：'+t.dataset.copy); }catch(x){ toast('無法複製，請手動選取文字'); } }
+  else if(t.classList.contains('ft-line')){ if(getSelection().toString()) return; const on=!t.classList.contains('on');
+    $('#rvEditor').querySelectorAll('.ft-line.on').forEach(x=>x.classList.remove('on')); if(on){ t.classList.add('on'); rvPick=t.dataset.ft; toast('再點右邊要填入的欄位'); } else rvPick=''; }
+  else if(t.dataset.nav){ const i=rvItems.indexOf(rvCur)+ +t.dataset.nav; if(rvItems[i]){ await rvAutoSave(); rvOpen(rvItems[i].id); } }
   else if(t.dataset.zoom) lightbox(t.dataset.zoom,t.dataset.zt);
   else if(t.dataset.open){ e.preventDefault(); viewCard(t.dataset.open); }
   else if(t.dataset.replace){ const side=t.dataset.replace, f=(await pickFile(false))[0]; if(!f) return;

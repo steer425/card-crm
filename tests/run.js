@@ -63,12 +63,12 @@ async function call(email, path, method = 'GET', body, extra = {}) {
   ok((await identify(req(null), env)).status === 401, 'JWT：沒帶憑證被拒');
   ok((await identify(new Request('https://x/', { headers: { 'X-Dev-Email': 'a@b.tw' } }), env)).status === 401, 'JWT：正式環境不接受 X-Dev-Email');
   ok((await identify(req(await sign(good)), { ...env, ACCESS_TEAM_DOMAIN: env.ACCESS_TEAM_DOMAIN + '/cdn-cgi/access/certs' })).email === 'boss@corp.tw', 'JWT：ACCESS_TEAM_DOMAIN 直接貼 JWKS 網址也可以');
-  ok((await identify(req(await sign(good)), {})).status === 503, 'JWT：未設定 ACCESS_* 回 503');
+  ok((await identify(req(await sign(good)), {})).status === 401, 'JWT：未設定 ACCESS_*（Access 已關閉）時不接受 Access 憑證，要帳號密碼登入');
   globalThis.fetch = realFetch;
 }
 
 // ---- 身分與 CSRF ----
-ok((await call(null, 'me')).status === 503, '未帶 Access 憑證且未設定 ACCESS_* 時回 503（不靜默放行）');
+ok((await call(null, 'me')).status === 401, '未登入時回 401（顯示登入畫面，不靜默放行）');
 ok((await call(ADMIN, 'apply', 'POST', {}, { 'X-CRM': '' })).status === 403, '寫入請求缺 X-CRM 標頭被拒（防 CSRF）');
 const meA = await call(ADMIN, 'me');
 ok(meA.data.user && meA.data.user.role === 'admin' && meA.data.user.status === 'approved', 'ADMIN_EMAILS 首次登入自動成為管理員');
@@ -161,7 +161,7 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
   ok(g.status === 200 && g.headers.get('Content-Type') === 'image/jpeg' && got.length === 2000 && got[1000] === 1000 % 256, '讀回圖片內容一致');
   g = await fetch(BASE + '/api/images/' + imgA, { headers: { Cookie: 'crm_dev_email=' + encodeURIComponent(VW) } });
   ok(g.status === 200, '本機測試可用 cookie 讀圖片（<img> 標籤）');
-  ok((await fetch(BASE + '/api/images/' + imgA)).status === 503, '未登入讀不到圖片');
+  ok((await fetch(BASE + '/api/images/' + imgA)).status === 401, '未登入讀不到圖片');
 
   ok((await call(VW, 'scan/batches')).status === 403, '檢視者不能用掃描暫存');
   r = await call(ED, 'scan/batches', 'POST', {});
@@ -219,6 +219,81 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
   ok(bl.total === 1 && bl.saved === 1 && bl.pending === 0, '批號統計正確（捨棄的不算）');
   r = await call(ADMIN, 'images/stats');
   ok(r.status === 200 && r.data.count >= 2 && typeof r.data.bytes === 'number', `圖片空間統計（${r.data.count} 張，獨立資料庫 ${r.data.separateDb}）`);
+}
+
+// ---- 帳號密碼登入／申請帳號 ----
+{
+  const IP = `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
+  const pc = async (path, method = 'GET', body, cookie, extra = {}) => {
+    const headers = { 'X-CRM': '1', 'CF-Connecting-IP': IP, ...extra };
+    if (cookie) headers.Cookie = cookie;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const r = await fetch(BASE + '/api/' + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+    let data = null; try { data = await r.json(); } catch {}
+    const sc = r.headers.get('Set-Cookie') || '';
+    return { status: r.status, data, setCookie: sc, cookie: (sc.match(/crm_sid=[^;]*/) || [''])[0] };
+  };
+  const RU = 'ru' + uniq, RE = `ru${uniq}@test.tw`, PW = 'Abc12345xyz';
+  ok((await pc('register', 'POST', { username: 'a', password: PW, display: 'x', email: RE })).status === 400, '申請：帳號名稱太短被拒');
+  ok((await pc('register', 'POST', { username: RU, password: 'abcdefgh', display: 'x', email: RE })).status === 400, '申請：密碼沒有數字被拒');
+  ok((await pc('register', 'POST', { username: RU, password: RU + '123', display: 'x', email: RE })).status === 400, '申請：密碼含帳號名稱被拒');
+  ok((await pc('register', 'POST', { username: RU, password: PW, display: '', email: RE })).status === 400, '申請：沒填姓名被拒');
+  r = await pc('register', 'POST', { username: RU, password: PW, display: '申請測試', email: RE, company: 'FM', reason: '測試' });
+  ok(r.status === 201, '申請帳號成功');
+  ok((await pc('register', 'POST', { username: RU.toUpperCase(), password: PW, display: 'x', email: 'other' + RE })).status === 409, '帳號名稱重複（不分大小寫）被拒');
+  ok((await pc('register', 'POST', { username: 'zz' + uniq, password: PW, display: 'x', email: RE })).status === 409, 'Email 已申請被拒');
+  r = await pc('login', 'POST', { username: RU, password: PW });
+  ok(r.status === 403 && !r.cookie, '待審核不能登入：' + r.data?.error);
+  let u = (await call(ADMIN, 'users')).data.users.find(x => x.email === RE);
+  ok(u && u.status === 'pending' && u.username === RU && u.has_password && !('pw_hash' in u) && !('pw_salt' in u), '管理員看得到申請（不會看到密碼雜湊）');
+  ok((await call(ADMIN, 'users/' + encodeURIComponent(RE), 'PUT', { status: 'approved', role: 'editor' })).status === 200, '管理員核准帳號密碼申請');
+  ok((await pc('login', 'POST', { username: RU, password: 'Wrong1234' })).status === 401, '密碼錯誤被拒');
+  ok((await pc('login', 'POST', { username: 'nobody' + uniq, password: PW })).status === 401, '不存在的帳號回同樣訊息');
+  r = await pc('login', 'POST', { username: RU.toUpperCase(), password: PW });
+  ok(r.status === 200 && r.cookie && /HttpOnly/i.test(r.setCookie) && /Secure/i.test(r.setCookie) && /SameSite=Lax/i.test(r.setCookie), '登入成功（帳號不分大小寫），Cookie 為 HttpOnly/Secure');
+  const ck = r.cookie;
+  r = await pc('me', 'GET', undefined, ck);
+  ok(r.status === 200 && r.data.email === RE && r.data.via === 'session' && r.data.user.role === 'editor', '用登入 Cookie 取得身分');
+  ok((await pc('cards', 'GET', undefined, ck)).status === 200, '登入後可讀名片');
+  r = await pc('login', 'POST', { username: RE, password: PW });
+  ok(r.status === 200 && r.cookie, '也可以用 Email 登入');
+  const ck2 = r.cookie;
+  ok((await pc('me', 'GET', undefined, 'crm_sid=' + 'x'.repeat(43))).status === 401, '偽造的 Cookie 無效');
+  // 修改密碼
+  ok((await pc('me/password', 'PUT', { current: 'Wrong1234', password: 'New12345abc' }, ck)).status === 400, '改密碼：目前密碼錯誤被拒');
+  ok((await pc('me/password', 'PUT', { current: PW, password: 'short1' }, ck)).status === 400, '改密碼：新密碼太短被拒');
+  ok((await pc('me/password', 'PUT', { current: PW, password: 'New12345abc' }, ck)).status === 200, '改密碼成功');
+  ok((await pc('me', 'GET', undefined, ck)).status === 200, '改密碼後目前這台仍保持登入');
+  ok((await pc('me', 'GET', undefined, ck2)).status === 401, '改密碼後其他裝置被登出');
+  ok((await pc('login', 'POST', { username: RU, password: PW })).status === 401, '舊密碼不能再用');
+  // 登出
+  ok((await pc('logout', 'POST', {}, ck)).status === 200, '登出');
+  ok((await pc('me', 'GET', undefined, ck)).status === 401, '登出後 Cookie 失效');
+  // 鎖定
+  for (let i = 0; i < 5; i++) await pc('login', 'POST', { username: RU, password: 'Bad' + i + 'xxxxx' });
+  r = await pc('login', 'POST', { username: RU, password: 'New12345abc' });
+  ok(r.status === 429, '連續錯 5 次帳號鎖 15 分鐘（正確密碼也暫時不行）');
+  // 管理員重設密碼 → 臨時密碼，登入後必須改
+  r = await call(ADMIN, 'users/' + encodeURIComponent(RE) + '/reset-password', 'POST', {});
+  ok(r.status === 200 && r.data.temp && r.data.username === RU, '管理員重設密碼，取得臨時密碼');
+  r = await pc('login', 'POST', { username: RU, password: r.data.temp });
+  ok(r.status === 200 && r.data.must_change, '重設後解除鎖定，用臨時密碼登入並要求改密碼');
+  ok((await pc('me', 'GET', undefined, r.cookie)).data.user.must_change === true, 'me 顯示需改密碼');
+  const ck3 = r.cookie;
+  await call(ADMIN, 'users/' + encodeURIComponent(RE), 'PUT', { status: 'disabled' });
+  ok((await pc('cards', 'GET', undefined, ck3)).status === 401, '停用帳號後登入立即失效');
+  ok((await pc('login', 'POST', { username: RU, password: 'whatever1' })).status !== 200, '停用帳號不能登入');
+  // Access 使用者先設定帳號密碼（之後關掉 Access 也能登入）
+  r = await call(ED, 'me/password', 'PUT', { username: 'ed' + uniq, password: 'Edpass1234' });
+  ok(r.status === 200, 'Access 登入者可設定帳號名稱與密碼');
+  r = await pc('login', 'POST', { username: 'ed' + uniq, password: 'Edpass1234' });
+  ok(r.status === 200, '設定後可以用帳號密碼登入');
+  ok((await call(ADMIN, 'users', 'POST', { email: `nu${uniq}@test.tw`, username: 'ed' + uniq, role: 'viewer' })).status === 409, '直接加入時帳號名稱重複被拒');
+  r = await call(ADMIN, 'users', 'POST', { email: `nu${uniq}@test.tw`, username: 'nu' + uniq, display: '新人', role: 'viewer' });
+  ok(r.status === 201 && r.data.temp, '直接加入帳號並產生臨時密碼');
+  ok((await pc('login', 'POST', { username: 'nu' + uniq, password: r.data.temp })).data?.must_change === true, '新加入者用臨時密碼登入需改密碼');
+  r = await call(ADMIN, 'audit');
+  ok(['login', 'login_fail', 'password_change', 'password_reset'].every(a => r.data.logs.some(l => l.action === a)), '登入／密碼相關操作有紀錄');
 }
 
 // ---- 停用 ----
