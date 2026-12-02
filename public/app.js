@@ -29,7 +29,7 @@ const CSV_HEAD_TAGS = '標籤';
 const CSV_HEAD = ['名片編號','分類','中文公司/機構','英文縮稱','中文姓名','英文名','職稱','部門','公司電話','手機','Line','Email','地址','應用','合作項目','決策\n主管','專業\n人員','業務\n窗口','行政\n窗口','財務\n窗口','認識來源','建檔日期\nyyyymmdd','備註',CSV_HEAD_TAGS];
 const CSV_KEYS = ['id','cat','company','abbr','name','ename','title','dept','tel','mobile','line','email','addr','app','coop','r_dm','r_pro','r_sales','r_admin','r_fin','source','created','note','tags'];
 // 欄位標題的其他寫法（v1.15.0）：使用者自己整理的 Excel 常用不同的標題，例如「公司名稱/機構」「姓名」「LINE ID」「公司地址」。
-// 比對前先統一：全形半形、大小寫、空白、換行、斜線與標點都不計。新增常見寫法時加在這裡（rules.md §6-7）。
+// 比對前先統一：全形半形、大小寫、空白、換行、斜線與標點都不計。新增常見寫法時加在這裡（rules.md §6）。
 const CSV_ALIASES = {
   id:['名片編號','編號','卡號','名片號碼','id','no'], cat:['分類','類別','類型'],
   company:['中文公司/機構','公司名稱/機構','公司名稱','公司/機構','中文公司','中文公司名稱','公司','機構','單位','服務單位','company'],
@@ -845,9 +845,11 @@ function cardsFromCsv(text,idxOverride){
   const rows=parseCsv(text.replace(/^﻿/,''));
   if(rows.length<2) throw new Error('CSV 沒有資料');
   const idx=idxOverride||csvHeaderMap(rows[0]).idx;
-  if(idx[0]<0) throw new Error('找不到「名片編號」欄位，請確認 CSV 格式。');
-  // 舊格式 CSV 沒有「標籤」欄時不帶 tags，伺服器會保留原本的標籤
-  return rows.slice(1).map(r=>{const d={}; CSV_KEYS.forEach((k,i)=>{ if(idx[i]>=0) d[k]=(r[idx[i]]||'').trim(); else if(k!=='tags') d[k]=''; }); d.id=d.id.replace(/^="?|"$/g,''); return d;})
+  if(idx[0]<0) throw new Error('找不到「名片編號」欄位（也可以寫成：'+CSV_ALIASES.id.slice(1).join('、')+'）。請確認第一列是欄位標題。');
+  // 檔案裡沒有的欄位不帶（不是空白），伺服器會保留系統原本的資料，不會被清空（rules.md §6-5）
+  return rows.slice(1).map(r=>{const d={}; CSV_KEYS.forEach((k,i)=>{ if(idx[i]>=0) d[k]=(r[idx[i]]||'').trim(); });
+    ROLE_FIELDS.forEach(f=>{ if(d[f.k]!==undefined) d[f.k]=d[f.k]&&!/^(0|n|no|否|false|x)$/i.test(d[f.k])?'V':''; });
+    d.id=String(d.id||'').replace(/^="?|"$/g,''); return d;})
     .filter(d=>d.id && CSV_KEYS.slice(1).some(k=>d[k]));
 }
 $('#fileImport').onchange=e=>{
@@ -858,21 +860,24 @@ $('#fileImport').onchange=e=>{
     e.target.value='';
     let list;
     try{
-      const txt=String(rd.result);
+      let txt=new TextDecoder('utf-8').decode(rd.result);
+      if(txt.includes('\ufffd')){ try{ txt=new TextDecoder('big5').decode(rd.result); }catch(x){} }   // Excel 存的 Big5 CSV
       if(/\.json$/i.test(f.name)||/^\s*[\[{]/.test(txt)){ const d=JSON.parse(txt); list=Array.isArray(d)?d:d.cards; if(!Array.isArray(list)) throw new Error('JSON 裡找不到 cards'); }
       else {
         // 標題有不認得的欄位時先請使用者對應，避免資料默默不見
         const rows=parseCsv(txt.replace(/^﻿/,'')), map=rows.length?csvHeaderMap(rows[0]):null;
         let idx=null; if(map&&map.unknown.length){ idx=await csvMapDialog(map,rows[1]); if(!idx) return; }
         list=cardsFromCsv(txt,idx);
+        const got=(idx||map.idx).map((c,i)=>c>=0?CSV_HEAD[i].replace(/\n/g,''):'').filter(Boolean);
+        list._cols=`讀到的欄位：${got.join('、')}。\n檔案裡沒有的欄位，系統原本的資料會保留。`;
       }
     }catch(x){ alertBox('無法讀取檔案：'+x.message); return; }
     if(list.length>UPLOAD_RULES.import.maxRows){ alertBox(`無法匯入：\n檔案有 ${list.length} 筆名片，一次最多匯入 ${UPLOAD_RULES.import.maxRows} 筆，請分成幾個檔案分次匯入。`); return; }
-    list=stripMeta(list);
+    const colNote=list._cols||''; list=stripMeta(list);
     const exists=new Set(cards.map(c=>c.id)), upd=list.filter(c=>exists.has(c.id)).length;
-    confirmBox(`檔案中有 ${list.length} 筆名片：新增 ${list.length-upd} 筆、更新 ${upd} 筆。\n匯入前系統會先自動備份。`,()=>doImport(list,false),'確定匯入');
+    confirmBox(`檔案中有 ${list.length} 筆名片：新增 ${list.length-upd} 筆、更新 ${upd} 筆。\n${colNote?colNote+'\n':''}匯入前系統會先自動備份。`,()=>doImport(list,false),'確定匯入');
   };
-  rd.readAsText(f,'utf-8');
+  rd.readAsArrayBuffer(f);
 };
 function doImport(list,skipInvalid){
   busy(null,async()=>{

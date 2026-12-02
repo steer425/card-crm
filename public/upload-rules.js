@@ -1,5 +1,5 @@
 'use strict';
-/* 上傳檔案檢查（rules.md §6）：所有上傳都先經過這裡，格式或大小不符就跳出警語並阻擋。
+/* 上傳檔案檢查（rules.md §5）：所有上傳都先經過這裡，格式或大小不符就跳出警語並阻擋。
    上限依實測訂定（見 rules.md）：超過時告訴使用者上限與如何分批，不要讓瀏覽器卡住或當掉。 */
 const UPLOAD_RULES={
   image:{label:'圖片',ext:['jpg','jpeg','png','webp'],maxMB:20,hint:'請用 JPG 或 PNG 圖片（iPhone 的 HEIC 照片請先轉成 JPG，或直接用相機拍照上傳）'},

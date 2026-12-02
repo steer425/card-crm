@@ -712,6 +712,17 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
   ok(sb.m(['ＥＭＡＩＬ', ' 手 機 ']).idx.filter(x => x >= 0).length === 2, 'CSV 標題：全形、大小寫、空白不影響');
 }
 
+// ---- v1.15.1 匯入時檔案沒有的欄位保留原本資料 ----
+{
+  const id = 'KP' + uniq.slice(-6);
+  await call(ADMIN, 'cards/import', 'POST', { cards: [{ id, company: '保留公司', name: '保留測試', app: '應用A', addr: '台北市', tags: 'T保留' }] });
+  const r = await call(ADMIN, 'cards/import', 'POST', { cards: [{ id, name: '保留測試', email: 'keep@test.tw' }] });
+  const c = (await call(ADMIN, 'cards')).data.cards.find(x => x.id === id);
+  ok(r.status === 200 && c.email === 'keep@test.tw' && c.app === '應用A' && c.addr === '台北市' && c.company === '保留公司' && c.tags === 'T保留', '匯入：檔案沒有的欄位保留原本資料（不會被清空）');
+  await call(ADMIN, 'cards/import', 'POST', { cards: [{ id, name: '保留測試', addr: '' }] });
+  ok((await call(ADMIN, 'cards')).data.cards.find(x => x.id === id).addr === '', '匯入：檔案有這一欄但是空白時才清空');
+}
+
 // ---- 停用 ----
 await call(ADMIN, 'users/' + encodeURIComponent(VW), 'PUT', { status: 'disabled' });
 ok((await call(VW, 'cards')).status === 403, '停用後無法讀取');
