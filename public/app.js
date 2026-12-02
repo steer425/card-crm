@@ -234,7 +234,7 @@ const syncNow=()=>{ loadCards(false); if(isAdmin()) refreshPending(); };
 function applyLocal(card){ const i=cards.findIndex(c=>c.id===card.id); if(i>=0) cards[i]=card; else cards.push(card); cardsRev++; buildCatFilter(); renderCards(); }
 
 /* ---------- 分頁籤 ---------- */
-const TABS=['cards','companies','add','scan','review','users','data','audit'];
+const TABS=['cards','companies','tagco','add','scan','review','users','data','audit'];
 const TAB_HOOKS={};   // 其他檔案（scan.js）註冊：TAB_HOOKS.scan={enter(){},leave(){}}
 let curTab='';
 document.querySelectorAll('header nav button').forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
@@ -257,7 +257,6 @@ function switchTab(t){
 }
 
 /* ============ 名片列表 ============ */
-let sortKey='id', sortDir=1, page=1;
 function buildCatFilter(){
   const sel=$('#fCat'), cur=sel.value, cats=[...new Set(cards.map(c=>c.cat).filter(Boolean))].sort();
   sel.innerHTML='<option value="">全部分類</option>'+cats.map(c=>`<option ${c===cur?'selected':''}>${esc(c)}</option>`).join('')+'<option value="__none">（未分類）</option>';
@@ -296,37 +295,42 @@ function filtered(){
     }
     return true;
   });
-  const key=sortKey==='_img'?(c=>(c.img_front||c.img_back)?'1':'0'):(c=>c[sortKey]||'');
-  list.sort((a,b)=>{
-    const x=String(key(a)), y=String(key(b));
-    if(!x!==!y) return x?-1:1;           // 空白一律排最後
-    return x.localeCompare(y,'zh-Hant',{numeric:true})*sortDir;
-  });
   return list;
 }
-function renderCards(){
-  $('#thead').innerHTML=LIST_COLS.map(c=>`<th class="${c.nosort?'nosort':''} ${c.m?'hide-m':''} ${sortKey===c.k?'sorted':''}" data-k="${c.k}" ${c.nosort?'':'title="點一下排序"'}>${c.label}${c.nosort?'':`<span class="sort-ind">${sortKey===c.k?(sortDir>0?'▲':'▼'):'⇅'}</span>`}</th>`).join('')+'<th class="nosort">操作</th>';
-  const list=filtered(), ps=+$('#pageSize').value, pages=Math.max(1,Math.ceil(list.length/ps));
-  if(page>pages) page=pages;
-  const rows=list.slice((page-1)*ps,page*ps);
-  const cell=(c,k)=>k==='_roles'?rolesHtml(c):k==='tags'?tagsHtml(c):k==='_img'?((c.img_front||c.img_back)?'<span title="有名片圖片">📇</span>':'')+([c.photo1,c.photo2,c.photo3].some(Boolean)?'<span title="有個人照片">👤</span>':''):esc(c[k]);
-  $('#tbody').innerHTML=rows.length?rows.map(c=>`<tr class="clickable" data-row="${esc(c.id)}">${LIST_COLS.map(col=>`<td class="${col.m?'hide-m':''} ${col.nw?'nw':''}">${cell(c,col.k)}</td>`).join('')}
-    <td class="actions"><button class="btn sm" data-view="${esc(c.id)}">檢視</button>${canEdit()?` <button class="btn sm" data-edit="${esc(c.id)}">編輯</button> <button class="btn sm danger" data-del="${esc(c.id)}">刪除</button>`:''}</td></tr>`).join('')
-    :`<tr><td colspan="${LIST_COLS.length+1}" class="muted" style="text-align:center;padding:30px">${cards.length?'沒有符合條件的名片':'目前沒有名片資料'}</td></tr>`;
-  $('#stat').textContent=`共 ${list.length} 筆（全部 ${cards.length} 筆）`;
-  $('#pgInfo').textContent=`第 ${page} / ${pages} 頁`;
-  $('#pgPrev').disabled=page<=1; $('#pgNext').disabled=page>=pages;
+const hasImg=c=>!!(c.img_front||c.img_back), hasPhoto=c=>[c.photo1,c.photo2,c.photo3].some(Boolean);
+const rolesText=c=>ROLE_FIELDS.filter(r=>c[r.k]).map(r=>r.label).join('、');
+const cardCols=LIST_COLS.map(col=>({...col,
+  ...(col.k==='_roles'?{val:rolesText,html:rolesHtml,nosort:0}:col.k==='tags'?{html:c=>tagsHtml(c)}:col.k==='_img'?{val:c=>[hasImg(c)?'名片圖片':'',hasPhoto(c)?'個人照片':''].filter(Boolean).join('、'),
+    html:c=>(hasImg(c)?'<span title="有名片圖片">📇</span>':'')+(hasPhoto(c)?'<span title="有個人照片">👤</span>':'')}:{})}));
+// 匯出：CSV、JSON 與「資料與備份」相同格式（可再匯入），Excel 為全部欄位
+const CARD_EXPORT_COLS=CSV_KEYS.map((k,i)=>({k,label:CSV_HEAD[i]==='標籤'?'標籤':CSV_HEAD[i],val:c=>ROLE_FIELDS.some(r=>r.k===k)?(c[k]?'V':''):c[k]}));
+function cardTile(c,view){
+  const sid=c.img_front||c.img_back, f=(l,k)=>c[k]?`<dt>${l}</dt><dd>${esc(c[k])}</dd>`:'';
+  const full=view==='one';
+  return `<div class="cd-tile ${full?'full':''}">${sid?`<div class="cd-img">${full?progImg(sid,'alt="名片"'):`<img loading="lazy" src="${thumbUrl(sid)}" alt="名片">`}</div>`:''}
+    <div class="cd-info"><div class="cd-name"><b>${esc(c.name||c.ename||'(未填姓名)')}</b>${c.name&&c.ename?` <span class="muted">${esc(c.ename)}</span>`:''} <span class="muted">${esc(c.title||'')}</span></div>
+    <div class="cd-co">${esc(c.company||c.abbr||'')}${c.dept?` <span class="muted">／${esc(c.dept)}</span>`:''}</div>
+    <dl>${full?FIELDS.filter(x=>!['name','ename','title','company','dept'].includes(x.k)).map(x=>f(x.label.replace(/ \(.*\)/,''),x.k)).join(''):f('手機','mobile')+f('電話','tel')+f('Email','email')}
+    ${rolesText(c)?`<dt>角色</dt><dd>${rolesHtml(c)}</dd>`:''}</dl>${tagsHtml(c)?`<div class="cd-tags">${tagsHtml(c)}</div>`:''}</div></div>`;
 }
-$('#thead').addEventListener('click',e=>{const th=e.target.closest('th');if(!th||th.classList.contains('nosort'))return;const k=th.dataset.k;if(sortKey===k)sortDir=-sortDir;else{sortKey=k;sortDir=1}renderCards()});
-let qTimer; $('#searchForm').addEventListener('input',e=>{ if(e.target.tagName==='SELECT') return; clearTimeout(qTimer);qTimer=setTimeout(()=>{page=1;renderCards()},150)});
-$('#searchForm').addEventListener('submit',e=>{e.preventDefault();page=1;renderCards()});
-$('#searchForm').addEventListener('reset',()=>setTimeout(()=>{page=1;renderCards()},0));
+const cardLV=ListView($('#cardList'),{id:'cards',title:'名片查詢結果',cols:cardCols,sort:{k:'id',dir:1},count:false,
+  exportCols:CARD_EXPORT_COLS,toCsv:rows=>toCsv(rows),toJson:rows=>JSON.stringify({version:2,exportedAt:new Date().toISOString(),cards:stripMeta(rows)},null,1),
+  empty:()=>cards.length?'沒有符合條件的名片':'目前沒有名片資料',card:cardTile,
+  actions:c=>`<button class="btn sm" data-view="${esc(c.id)}">檢視</button>${canEdit()?` <button class="btn sm" data-edit="${esc(c.id)}">編輯</button> <button class="btn sm danger" data-del="${esc(c.id)}">刪除</button>`:''}`,
+  onRow:c=>viewCard(c.id), after:b=>{ if(typeof upgradeImgs==='function') upgradeImgs(b); }});
+// reset=true：查詢條件變了，回到第一頁
+function renderCards(reset){
+  const list=filtered();
+  cardLV.set(list,reset);
+  $('#stat').textContent=`共 ${list.length} 筆（全部 ${cards.length} 筆）`;
+}
+let qTimer; $('#searchForm').addEventListener('input',e=>{ if(e.target.tagName==='SELECT') return; clearTimeout(qTimer);qTimer=setTimeout(()=>renderCards(true),150)});
+$('#searchForm').addEventListener('submit',e=>{e.preventDefault();renderCards(true)});
+$('#searchForm').addEventListener('reset',()=>setTimeout(()=>renderCards(true),0));
 $('#btnMoreCond').onclick=()=>{ const on=$('#searchForm').classList.toggle('show-more'); $('#btnMoreCond').textContent=on?'收合條件 ▴':'更多條件 ▾'; };
-['#fCat','#fRole','#fImg','#pageSize'].forEach(s=>$(s).addEventListener('change',()=>{page=1;renderCards()}));
-$('#pgPrev').onclick=()=>{page--;renderCards()}; $('#pgNext').onclick=()=>{page++;renderCards()};
-$('#tbody').addEventListener('click',e=>{
-  const b=e.target.closest('button');
-  if(!b){ const tr=e.target.closest('tr[data-row]'); if(tr && !getSelection().toString()) viewCard(tr.dataset.row); return; }
+['#fCat','#fRole','#fImg'].forEach(s=>$(s).addEventListener('change',()=>renderCards(true)));
+$('#cardList').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b) return;
   if(b.dataset.view) viewCard(b.dataset.view);
   if(b.dataset.edit) editCard(b.dataset.edit);
   if(b.dataset.del) delCard(b.dataset.del);
@@ -534,17 +538,21 @@ async function refreshPending(){
     const b=$('#pendingBadge'); b.textContent=n; b.classList.toggle('hidden',!n);
   }catch(e){}
 }
+const userLV=ListView($('#userList'),{id:'users',title:'帳號清單',sort:{k:'applied_at',dir:-1},empty:'沒有帳號',cols:[
+  {k:'email',label:'Email'},
+  {k:'username',label:'帳號名稱',html:u=>`${u.username?esc(u.username):'<span class="muted">—</span>'}${u.username&&!u.has_password?'<br><span class="muted">未設密碼</span>':''}${u.must_change?'<br><span class="muted">臨時密碼</span>':''}`},
+  {k:'display',label:'姓名'},
+  {k:'company',label:'公司／部門',m:1,val:u=>[u.company,u.dept].filter(Boolean).join(' / '),html:u=>`${esc([u.company,u.dept].filter(Boolean).join(' / '))}${u.phone?'<br><span class="muted">'+esc(u.phone)+'</span>':''}${u.reason?'<br><span class="muted">申請原因：'+esc(u.reason)+'</span>':''}`},
+  {k:'role',label:'角色',val:u=>ROLE_NAMES[u.role]||u.role},
+  {k:'status',label:'狀態',val:u=>STATUS_NAMES[u.status]||u.status,html:u=>`<span class="st-${esc(u.status)}">${esc(STATUS_NAMES[u.status]||u.status)}</span>`},
+  {k:'applied_at',label:'申請時間',m:1,nw:1,val:u=>fmtTime(u.applied_at),sort:u=>u.applied_at||''},
+  {k:'last_seen',label:'最後使用',m:1,nw:1,val:u=>fmtTime(u.last_seen),sort:u=>u.last_seen||''}],
+  actions:u=>`${u.status==='pending'?`<button class="btn sm pri" data-approve="${esc(u.email)}">核准</button> <button class="btn sm danger" data-reject="${esc(u.email)}">拒絕</button> `:''}<button class="btn sm" data-ue="${esc(u.email)}">編輯</button>${u.username?` <button class="btn sm" data-rp="${esc(u.email)}">重設密碼</button>`:''}${u.email!==myEmail?` <button class="btn sm danger" data-ud="${esc(u.email)}">刪除</button>`:''}`});
 async function renderUsers(){
   try{ await refreshPending(); }catch(e){}
-  $('#userBody').innerHTML=usersCache.length?usersCache.map(u=>`<tr><td>${esc(u.email)}</td><td>${u.username?esc(u.username):'<span class="muted">—</span>'}${u.username&&!u.has_password?'<br><span class="muted">未設密碼</span>':''}${u.must_change?'<br><span class="muted">臨時密碼</span>':''}</td><td>${esc(u.display)}</td>
-    <td class="hide-m">${esc([u.company,u.dept].filter(Boolean).join(' / '))}${u.phone?'<br><span class="muted">'+esc(u.phone)+'</span>':''}${u.reason?'<br><span class="muted">申請原因：'+esc(u.reason)+'</span>':''}</td>
-    <td>${ROLE_NAMES[u.role]||esc(u.role)}</td><td class="st-${esc(u.status)}">${STATUS_NAMES[u.status]||esc(u.status)}</td>
-    <td class="muted hide-m nw">${esc(fmtTime(u.applied_at))}</td><td class="muted hide-m nw">${esc(fmtTime(u.last_seen))}</td>
-    <td class="actions">${u.status==='pending'?`<button class="btn sm pri" data-approve="${esc(u.email)}">核准</button> <button class="btn sm danger" data-reject="${esc(u.email)}">拒絕</button> `:''}<button class="btn sm" data-ue="${esc(u.email)}">編輯</button>${u.username?` <button class="btn sm" data-rp="${esc(u.email)}">重設密碼</button>`:''}
-    ${u.email!==myEmail?` <button class="btn sm danger" data-ud="${esc(u.email)}">刪除</button>`:''}</td></tr>`).join('')
-    :'<tr><td colspan="9" class="muted" style="text-align:center;padding:30px">沒有帳號</td></tr>';
+  userLV.set(usersCache);
 }
-$('#userBody').addEventListener('click',e=>{
+$('#userList').addEventListener('click',e=>{
   const b=e.target.closest('button'); if(!b||!isAdmin()) return;
   if(b.dataset.approve) userDialog(b.dataset.approve,'approve');
   if(b.dataset.reject) userDialog(b.dataset.reject,'reject');
@@ -617,10 +625,14 @@ function toCsv(list){
 }
 const sortById=l=>[...l].sort((a,b)=>String(a.id).localeCompare(String(b.id),'zh-Hant',{numeric:true}));
 const expCsv=()=>{ download(`名片資料_${today()}.csv`,toCsv(sortById(cards)),'text/csv;charset=utf-8'); toast('已匯出 CSV'); };
-$('#btnExpCsv').onclick=expCsv; $('#btnExpCsv2').onclick=expCsv;
+$('#btnExpCsv').onclick=expCsv;
 $('#btnExpJson').onclick=()=>{ download(`名片資料_${today()}.json`,JSON.stringify({version:2,exportedAt:new Date().toISOString(),cards:stripMeta(sortById(cards))},null,1),'application/json'); toast('已下載'); };
 
 const KIND_NAMES={daily:'每日自動',manual:'手動','pre-import':'匯入前','pre-restore':'還原前','pre-wipe':'清空前'};
+const backupLV=ListView($('#backupList'),{id:'backups',title:'備份清單',sort:{k:'created_at',dir:-1},pageSize:20,empty:'尚無備份。系統會在今天第一次有人使用時自動建立。',cols:[
+  {k:'created_at',label:'時間',nw:1,val:b=>fmtTime(b.created_at),sort:b=>b.created_at||''},{k:'kind',label:'類型',val:b=>KIND_NAMES[b.kind]||b.kind},
+  {k:'count',label:'筆數',sort:b=>String(b.count).padStart(9,'0')},{k:'created_by',label:'建立者',m:1}],
+  actions:b=>`<button class="btn sm" data-bj="${b.id}">JSON</button> <button class="btn sm" data-bc="${b.id}">CSV</button> <button class="btn sm danger" data-br="${b.id}" data-n="${b.count}" data-t="${esc(fmtTime(b.created_at))}">還原</button>`});
 async function renderBackups(){
   try{
     const r=await api('backups');
@@ -628,12 +640,10 @@ async function renderBackups(){
     api('images/stats').then(s=>{ $('#imgStat').textContent=`目前圖片 ${s.count} 張（其中原始圖 ${s.originals} 張），約 ${(s.bytes/1048576).toFixed(1)} MB（免費額度每個資料庫 500 MB）。`;
       $('#thumbBar').classList.toggle('hidden',!s.noThumb); $('#btnThumbs').textContent=`為舊圖片產生縮圖（${s.noThumb} 張）`; }).catch(()=>{});
     api('ai/status').then(renderAi).catch(()=>{});
-    $('#backupBody').innerHTML=r.backups.map(b=>`<tr><td class="nw">${esc(fmtTime(b.created_at))}</td><td>${esc(KIND_NAMES[b.kind]||b.kind)}</td><td>${b.count}</td><td class="hide-m muted">${esc(b.created_by)}</td>
-      <td class="actions"><button class="btn sm" data-bj="${b.id}">JSON</button> <button class="btn sm" data-bc="${b.id}">CSV</button> <button class="btn sm danger" data-br="${b.id}" data-n="${b.count}" data-t="${esc(fmtTime(b.created_at))}">還原</button></td></tr>`).join('')
-      ||'<tr><td colspan="5" class="muted" style="text-align:center;padding:20px">尚無備份。系統會在今天第一次有人使用時自動建立。</td></tr>';
+    backupLV.set(r.backups);
   }catch(e){ alertBox(e.message); }
 }
-$('#backupBody').addEventListener('click',e=>{
+$('#backupList').addEventListener('click',e=>{
   const b=e.target.closest('button'); if(!b) return;
   if(b.dataset.bj||b.dataset.bc) busy(b,async()=>{
     const id=b.dataset.bj||b.dataset.bc, r=await api('backups/'+id), day=r.backup.day.replace(/-/g,'');
@@ -765,11 +775,12 @@ function doImport(list,skipInvalid){
 }
 
 /* ============ 操作紀錄 ============ */
+const auditLV=ListView($('#auditList'),{id:'audit',title:'操作紀錄',sort:{k:'at',dir:-1},empty:'尚無紀錄',cols:[
+  {k:'at',label:'時間',nw:1,val:l=>fmtTime(l.at),sort:l=>l.at||''},{k:'email',label:'使用者'},{k:'action',label:'動作',val:l=>ACTION_NAMES[l.action]||l.action},{k:'target',label:'對象'}]});
 async function renderAudit(){
   try{
     const r=await api('audit');
-    $('#auditBody').innerHTML=r.logs.map(l=>`<tr><td class="nw">${esc(fmtTime(l.at))}</td><td>${esc(l.email)}</td><td>${esc(ACTION_NAMES[l.action]||l.action)}</td><td>${esc(l.target)}</td></tr>`).join('')
-      ||'<tr><td colspan="4" class="muted" style="text-align:center;padding:20px">尚無紀錄</td></tr>';
+    auditLV.set(r.logs,true);
   }catch(e){ alertBox(e.message); }
 }
 $('#btnAuditReload').onclick=renderAudit;

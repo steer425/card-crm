@@ -104,6 +104,12 @@ function companyGroups(){
 
 /* ============ 公司查詢 ============ */
 let coSel='', coDept='', coCard='', coOpen=new Set(), coSide=0;
+const coLV=ListView($('#coList'),{id:'company-cards',title:'公司窗口',sort:{k:'dept',dir:1},pageSize:20,empty:'這家公司沒有名片',
+  cols:[{k:'name',label:'姓名',nw:1,val:c=>c.name||c.ename,html:c=>esc(c.name||c.ename||'')+(c.name&&c.ename?`<br><span class="muted">${esc(c.ename)}</span>`:'')},
+    {k:'title',label:'職稱'},{k:'dept',label:'部門',val:c=>c.dept||coCache.subDept.get(c)||''},
+    {k:'phone',label:'手機／電話',m:1,nw:1,val:c=>c.mobile||c.tel},{k:'email',label:'Email',m:1},{k:'tags',label:'標籤',html:tagsHtml}],
+  rowClass:c=>c.id===coCard?'sel':'',
+  onRow(c){ coCard=c.id; coSide=0; coLV.render(); coRenderDetail(); if(window.innerWidth<900) $('#coDetail').scrollIntoView({behavior:'smooth',block:'start'}); }});
 TAB_HOOKS.companies={ enter(){ coRenderTree(); coRenderRight(); } };
 function coRenderTree(){
   const q=fuzzyTokens($('#coSearch').value), multi=$('#coMulti').checked;
@@ -117,14 +123,13 @@ function coRenderTree(){
 }
 function coRenderRight(){
   const g=companyGroups().find(x=>x.key===coSel);
-  if(!g){ $('#coHead').innerHTML='<span class="muted">請從左邊選擇一家公司</span>'; $('#coList').innerHTML=''; $('#coDetail').innerHTML='<p class="muted">點選上方的名片，這裡會顯示名片與標籤。</p>'; return; }
-  const list=g.cards.filter(c=>!coDept||deptOf(c)===coDept)
-    .sort((a,b)=>String(a.dept||'').localeCompare(String(b.dept||''),'zh-Hant')||String(a.name||a.ename||'').localeCompare(String(b.name||b.ename||''),'zh-Hant'));
+  if(!g){ $('#coHead').innerHTML='<span class="muted">請從左邊選擇一家公司</span>'; coLV.set([],true); coLV._key=''; $('#coDetail').innerHTML='<p class="muted">點選上方的名片，這裡會顯示名片與標籤。</p>'; return; }
+  const list=g.cards.filter(c=>!coDept||deptOf(c)===coDept);
   const tagCount=new Map(); g.cards.forEach(c=>tagsOf(c).forEach(t=>tagCount.set(t,(tagCount.get(t)||0)+1)));
   $('#coHead').innerHTML=`<div><b class="co-title">${esc(g.name)}</b>${coDept?` <span class="muted">／ ${esc(coDept)}</span> <button class="btn sm" data-alldept>看全部部門</button>`:''}</div>
     <div class="muted" style="font-size:12px;margin-top:2px">共 ${g.cards.length} 位窗口、${g.depts.length} 個部門${g.abbr?'　英文：'+esc(g.abbr):''}${g.aliases.length>1?'　名稱寫法：'+g.aliases.map(esc).join('、'):''}</div>
     ${tagCount.size?`<div style="margin-top:4px">${[...tagCount.entries()].sort((a,b)=>b[1]-a[1]).map(([t,n])=>`<span class="chip sm">${esc(t)} ${n}</span>`).join('')}</div>`:''}`;
-  $('#coList').innerHTML=`<table><thead><tr><th class="nosort">姓名</th><th class="nosort">職稱</th><th class="nosort">部門</th><th class="nosort hide-m">手機／電話</th><th class="nosort hide-m">Email</th><th class="nosort">標籤</th></tr></thead><tbody>${list.map(c=>`<tr class="clickable ${c.id===coCard?'sel':''}" data-cid="${esc(c.id)}"><td class="nw">${esc(c.name||c.ename||'')}${c.name&&c.ename?`<br><span class="muted">${esc(c.ename)}</span>`:''}</td><td>${esc(c.title)}</td><td>${esc(c.dept||coCache.subDept.get(c)||'')}</td><td class="hide-m nw">${esc(c.mobile||c.tel)}</td><td class="hide-m">${esc(c.email)}</td><td>${tagsHtml(c)}</td></tr>`).join('')}</tbody></table>`;
+  coLV.set(list,coLV._key!==g.key+'|'+coDept); coLV._key=g.key+'|'+coDept;
   if(!list.some(c=>c.id===coCard)) coCard='';
   coRenderDetail();
 }
@@ -150,8 +155,7 @@ function coRenderDetail(){
   }
 }
 function coRenderList(){ const keep=coCard; coRenderTreeKeep(); const g=companyGroups().find(x=>x.key===coSel); if(!g) return;
-  // 只更新清單中的標籤欄，不重畫下方（避免打字中被打斷）
-  document.querySelectorAll('#coList tr[data-cid]').forEach(tr=>{ const c=cards.find(x=>x.id===tr.dataset.cid); if(c) tr.lastElementChild.innerHTML=tagsHtml(c); }); coCard=keep; }
+  coLV.set(g.cards.filter(c=>!coDept||deptOf(c)===coDept)); coCard=keep; }
 function coRenderTreeKeep(){ const st=$('#coTree').scrollTop; coRenderTree(); $('#coTree').scrollTop=st; }
 $('#coSearch').addEventListener('input',()=>{ clearTimeout(coRenderTree._t); coRenderTree._t=setTimeout(coRenderTree,150); });
 $('#coMulti').addEventListener('change',coRenderTree);
@@ -164,26 +168,67 @@ $('#coTree').addEventListener('click',e=>{
 });
 $('#coRight').addEventListener('click',e=>{
   if(e.target.closest('[data-alldept]')){ coDept=''; coRenderTreeKeep(); coRenderRight(); return; }
-  const tr=e.target.closest('tr[data-cid]'); if(tr){ coCard=tr.dataset.cid; coSide=0; document.querySelectorAll('#coList tr').forEach(x=>x.classList.toggle('sel',x===tr)); coRenderDetail();
-    if(window.innerWidth<900) $('#coDetail').scrollIntoView({behavior:'smooth',block:'start'}); return; }
   const s=e.target.closest('[data-coside]'); if(s){ coSide=+s.dataset.coside; coRenderDetail(); return; }
   const z=e.target.closest('[data-zoom]'); if(z){ lightbox(z.dataset.zoom,'名片'); return; }
   if(e.target.closest('[data-coview]')) viewCard(coCard);
   if(e.target.closest('[data-coedit]')) editCard(coCard);
 });
 // 名片資料同步後，若正在看公司查詢就更新
-function coRefresh(){ if(curTab==='companies'){ coRenderTreeKeep(); const a=document.activeElement; if(!(a&&a.closest&&a.closest('#coDetail'))) coRenderRight(); } }
+function coRefresh(){ tcRefresh(); if(curTab==='companies'){ coRenderTreeKeep(); const a=document.activeElement; if(!(a&&a.closest&&a.closest('#coDetail'))) coRenderRight(); } }
 // 從客戶名片清單跳到該公司
 function openCompanyOf(id){ const c=cards.find(x=>x.id===id); if(!c) return; const g=companyGroups().find(x=>x.cards.includes(c)); if(!g) return;
   coSel=g.key; coDept=''; coCard=id; coOpen.add(g.key); $('#coSearch').value=''; switchTab('companies'); }
 
+/* ============ 標籤查公司 ============ */
+const tcSel=new Set();   // 勾選的標籤（小寫）
+const lc=t=>t.toLowerCase();
+// 公司是否符合：all＋co＝公司所有窗口的標籤合起來包含全部；all＋card＝某一張名片就有全部；any＝有任一個
+function tcMatch(g){
+  const want=[...tcSel]; if(!want.length) return null;
+  const mode=$('#tcMode').value, scope=$('#tcScope').value;
+  const hit=g.cards.filter(c=>{ const h=new Set(tagsOf(c).map(lc)); return mode==='all'&&scope==='card'?want.every(t=>h.has(t)):want.some(t=>h.has(t)); });
+  if(!hit.length) return null;
+  if(mode==='all'&&scope==='co'){ const u=new Set(g.cards.flatMap(c=>tagsOf(c).map(lc))); if(!want.every(t=>u.has(t))) return null; }
+  const tags=new Set(hit.flatMap(c=>tagsOf(c)).filter(t=>tcSel.has(lc(t))));
+  return {g,hit,tags:[...tags]};
+}
+const tcLV=ListView($('#tcList'),{id:'tag-companies',title:'標籤查公司',sort:{k:'name',dir:1},
+  empty:()=>tcSel.size?'沒有符合的公司':'請在上方勾選標籤',
+  cols:[{k:'name',label:'公司／機構',html:r=>`<b>${esc(r.g.name)}</b>`,val:r=>r.g.name},
+    {k:'abbr',label:'英文縮稱',m:1,val:r=>r.g.abbr},
+    {k:'matched',label:'符合的標籤',val:r=>r.tags,html:r=>r.tags.map(t=>`<span class="chip sm">${esc(t)}</span>`).join('')},
+    {k:'hitn',label:'符合窗口數',nw:1,val:r=>r.hit.length+' / '+r.g.cards.length,sort:r=>String(r.hit.length).padStart(6,'0')},
+    {k:'people',label:'符合的窗口',val:r=>r.hit.map(c=>[c.name||c.ename,c.title].filter(Boolean).join(' ')).join('、'),
+      html:r=>r.hit.slice(0,8).map(c=>`<span class="tc-p">${esc(c.name||c.ename||'(未填姓名)')}${c.title?` <span class="muted">${esc(c.title)}</span>`:''}</span>`).join('')+(r.hit.length>8?`<span class="muted">…等 ${r.hit.length} 位</span>`:'')},
+    {k:'depts',label:'部門',m:1,val:r=>[...new Set(r.hit.map(deptOf))].join('、')},
+    {k:'alltags',label:'公司全部標籤',m:1,val:r=>[...new Set(r.g.cards.flatMap(tagsOf))],html:r=>[...new Set(r.g.cards.flatMap(tagsOf))].map(t=>`<span class="chip sm ${tcSel.has(lc(t))?'on':''}">${esc(t)}</span>`).join('')}],
+  onRow:r=>{ coSel=r.g.key; coDept=''; coCard=r.hit[0]?r.hit[0].id:''; coOpen.add(r.g.key); $('#coSearch').value=''; switchTab('companies'); }});
+function tcRenderTags(){
+  const f=fzNorm($('#tcFind').value), ts=allTags();
+  for(const t of [...tcSel]) if(!ts.some(x=>lc(x.t)===t)) tcSel.delete(t);   // 標籤被改名或刪除
+  $('#tcTags').innerHTML=ts.length?ts.filter(x=>!f||fzNorm(x.t).includes(f)||tcSel.has(lc(x.t))).map(x=>`<label class="tc-tag ${tcSel.has(lc(x.t))?'on':''}"><input type="checkbox" value="${esc(lc(x.t))}" ${tcSel.has(lc(x.t))?'checked':''}> ${esc(x.t)} <span class="n">${x.n}</span></label>`).join('')||'<span class="muted">沒有符合的標籤</span>'
+    :'<span class="muted">目前還沒有標籤。可在名片的「編輯」「公司查詢」或「批次標籤」加標籤。</span>';
+}
+function tcRender(reset){
+  const res=tcSel.size?companyGroups().filter(g=>g.key!=='__none').map(tcMatch).filter(Boolean):[];
+  tcLV.set(res,reset);
+  $('#tcStat').textContent=tcSel.size?`已勾選 ${tcSel.size} 個標籤，符合 ${res.length} 家公司（${res.reduce((n,r)=>n+r.hit.length,0)} 位窗口）`:'';
+}
+TAB_HOOKS.tagco={ enter(){ tcRenderTags(); tcRender(); } };
+$('#tcTags').addEventListener('change',e=>{ const cb=e.target.closest('input[type=checkbox]'); if(!cb) return;
+  cb.checked?tcSel.add(cb.value):tcSel.delete(cb.value); cb.parentElement.classList.toggle('on',cb.checked); tcRender(true); });
+$('#tcFind').addEventListener('input',tcRenderTags);
+['#tcMode','#tcScope'].forEach(s=>$(s).addEventListener('change',()=>{ $('#tcScope').disabled=$('#tcMode').value==='any'; tcRender(true); }));
+$('#tcClear').onclick=()=>{ tcSel.clear(); tcRenderTags(); tcRender(true); };
+function tcRefresh(){ if(curTab==='tagco'){ tcRenderTags(); tcRender(); } }
+
 /* ============ 客戶名片：標籤篩選、批次標籤、標籤管理、複製 Email ============ */
 let sfTags=null;
-function initTagFilter(){ sfTags=tagInput($('#sfTags'),[],{placeholder:'選擇或輸入標籤',addOnBlur:true,enterSubmits:false,onChange(){ page=1; renderCards(); }}); }
+function initTagFilter(){ sfTags=tagInput($('#sfTags'),[],{placeholder:'選擇或輸入標籤',addOnBlur:true,enterSubmits:false,onChange(){ renderCards(true); }}); }
 function tagFilterOk(c){ const want=sfTags?sfTags.peek():[]; if(!want.length) return true;
   const have=new Set(tagsOf(c).map(t=>t.toLowerCase()));
   return $('#fTagMode').value==='any'?want.some(t=>have.has(t.toLowerCase())):want.every(t=>have.has(t.toLowerCase())); }
-$('#fTagMode').addEventListener('change',()=>{ page=1; renderCards(); });
+$('#fTagMode').addEventListener('change',()=>renderCards(true));
 $('#searchForm').addEventListener('reset',()=>{ if(sfTags) sfTags.set([]); });
 $('#btnBulkTag').onclick=()=>{
   const list=filtered(); if(!list.length){ alertBox('目前查詢結果沒有名片'); return; }
@@ -203,13 +248,15 @@ $('#btnBulkTag').onclick=()=>{
 $('#btnTagMgr').onclick=tagManager;
 function tagManager(){
   const m=openModal(`<h2>標籤管理</h2><div class="body"><p class="muted" style="margin-top:0">點標籤名稱可查詢有這個標籤的名片。${canEdit()?'改名時若改成已有的標籤，會自動合併。':''}</p><div id="tmList"></div></div>
-    <div class="foot"><button class="btn pri" data-x>關閉</button></div>`,1);
+    <div class="foot"><button class="btn pri" data-x>關閉</button></div>`);
   m.querySelector('[data-x]').onclick=()=>m.remove();
-  const draw=()=>{ const ts=allTags();
-    m.querySelector('#tmList').innerHTML=ts.length?`<table class="tm"><tbody>${ts.map(x=>`<tr><td><a href="#" data-q="${esc(x.t)}">${esc(x.t)}</a></td><td class="muted nw">${x.n} 張</td>${canEdit()?`<td class="actions nw"><button class="btn sm" data-ren="${esc(x.t)}">改名</button> <button class="btn sm danger" data-del="${esc(x.t)}">刪除</button></td>`:''}</tr>`).join('')}</tbody></table>`:'<p class="muted">目前還沒有標籤。可在名片的「編輯」或「公司查詢」裡加標籤。</p>'; };
+  const lv=ListView(m.querySelector('#tmList'),{id:'tags',title:'標籤清單',sort:{k:'n',dir:-1},pageSize:20,empty:'目前還沒有標籤。可在名片的「編輯」或「公司查詢」裡加標籤。',cols:[
+    {k:'t',label:'標籤',html:x=>`<a href="#" data-q="${esc(x.t)}">${esc(x.t)}</a>`},{k:'n',label:'名片數',nw:1,val:x=>x.n+' 張',sort:x=>String(x.n).padStart(6,'0')}],
+    actions:canEdit()?x=>`<button class="btn sm" data-ren="${esc(x.t)}">改名</button> <button class="btn sm danger" data-del="${esc(x.t)}">刪除</button>`:null});
+  const draw=()=>lv.set(allTags());
   draw();
   m.querySelector('#tmList').addEventListener('click',e=>{
-    const q=e.target.closest('[data-q]'); if(q){ e.preventDefault(); m.remove(); $('#searchForm').reset(); setTimeout(()=>{ sfTags.set([q.dataset.q]); page=1; switchTab('cards'); renderCards(); },0); return; }
+    const q=e.target.closest('[data-q]'); if(q){ e.preventDefault(); m.remove(); $('#searchForm').reset(); setTimeout(()=>{ sfTags.set([q.dataset.q]); switchTab('cards'); renderCards(true); },0); return; }
     const ren=e.target.closest('[data-ren]'), del=e.target.closest('[data-del]');
     const run=(from,to)=>busy(null,async()=>{ const r=await api('cards/tags',{method:'POST',body:{rename:{from,to}}}); await loadCards(false); draw(); toast(to?`已改名，更新 ${r.changed} 張`:`已從 ${r.changed} 張名片移除`); });
     if(ren){ const from=ren.dataset.ren; const mm=openModal(`<h2>標籤改名</h2><div class="body"><div class="field"><label>新名稱</label><input type="text" id="tmNew" maxlength="30" value="${esc(from)}"></div></div><div class="foot"><button class="btn" data-n>取消</button><button class="btn pri" data-y>改名</button></div>`,1);

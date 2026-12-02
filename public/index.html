@@ -75,6 +75,7 @@
     <nav>
       <button data-tab="cards" class="active">客戶名片</button>
       <button data-tab="companies" id="navCompanies">公司查詢</button>
+      <button data-tab="tagco" id="navTagCo">標籤查公司</button>
       <button data-tab="add" id="navAdd">新增客戶</button>
       <button data-tab="scan" id="navScan">掃描暫存</button>
       <button data-tab="review" id="navReview">暫存修改</button>
@@ -123,24 +124,11 @@
           <button type="button" class="btn" id="btnTagMgr">標籤管理</button>
           <button type="button" class="btn" id="btnBulkTag" title="對目前查詢結果加上或移除標籤">批次標籤</button>
           <button type="button" class="btn" id="btnCopyEmails" title="複製目前查詢結果的 Email，方便群發">複製 Email</button>
-          <button type="button" class="btn" id="btnExpCsv2">匯出 CSV</button>
           <button type="button" class="btn pri" id="btnAdd">＋ 新增名片</button>
         </div>
       </form>
-      <p class="muted hint-sort">點欄位標題可排序（再點一次反向）；點任一筆資料可開啟名片展示。</p>
-      <div class="panel">
-        <div class="tbl-wrap"><table>
-          <thead><tr id="thead"></tr></thead>
-          <tbody id="tbody"></tbody>
-        </table></div>
-        <div class="pager">
-          <span class="stat">每頁</span>
-          <select id="pageSize" style="width:auto"><option>20</option><option selected>50</option><option>100</option></select>
-          <button class="btn sm" id="pgPrev">上一頁</button>
-          <span class="stat" id="pgInfo"></span>
-          <button class="btn sm" id="pgNext">下一頁</button>
-        </div>
-      </div>
+      <p class="muted hint-sort">點欄位標題可排序（再點一次反向）；拖拉標題右緣可調整欄寬；點任一筆資料可開啟名片展示。</p>
+      <div class="panel" id="cardList"></div>
     </div>
 
     <!-- 公司查詢：同公司多窗口自動歸戶 -->
@@ -152,11 +140,28 @@
           <ul class="co-tree" id="coTree"></ul>
         </div>
         <div class="co-right" id="coRight">
-          <div class="panel pad co-top"><div id="coHead"></div><div class="tbl-wrap co-list" id="coList"></div></div>
+          <div class="panel pad co-top"><div id="coHead"></div><div class="co-list" id="coList"></div></div>
           <div class="panel pad co-bottom" id="coDetail"></div>
         </div>
       </div>
       <p class="muted" style="font-size:12px">同一家公司的名片會自動歸在一起：公司名稱寫法不同（例如有無「股份有限公司」、全形半形、臺／台）也會歸戶；沒填中文公司名的名片，會依英文縮稱或公司 Email 網域歸戶。</p>
+    </div>
+
+    <!-- 標籤查公司：勾選標籤（可複選）列出符合的公司 -->
+    <div id="tab-tagco" class="hidden">
+      <div class="panel pad tc-panel">
+        <div class="tc-opts">
+          <b>勾選標籤</b><span class="muted">（可複選）</span>
+          <select id="tcMode" title="勾選多個標籤時"><option value="all">全部符合（勾選的標籤都要有）</option><option value="any">任一符合（有其中一個就列出）</option></select>
+          <select id="tcScope" title="「全部符合」怎麼算"><option value="co">以公司計算（不同窗口的標籤合起來算）</option><option value="card">同一張名片要有全部標籤</option></select>
+          <input type="search" id="tcFind" placeholder="找標籤⋯">
+          <button type="button" class="btn sm" id="tcClear">清除勾選</button>
+          <span class="stat" id="tcStat"></span>
+        </div>
+        <div class="tc-tags" id="tcTags"></div>
+      </div>
+      <div class="panel" id="tcList"></div>
+      <p class="muted" style="font-size:12px">點一家公司可到「公司查詢」看這家公司的所有窗口與名片。公司歸戶方式與「公司查詢」相同。</p>
     </div>
 
     <!-- 新增客戶（掃描名片） -->
@@ -257,9 +262,7 @@
     <div id="tab-users" class="hidden">
       <div class="toolbar"><span class="stat">新使用者用自己的 Email 登入後會送出申請，核准後才看得到名片。角色：管理員＝全部權限；編輯者＝可新增/修改/刪除名片；檢視者＝只能查看。</span>
         <span class="spacer"></span><button class="btn pri" id="btnAddUser">＋ 直接加入帳號</button></div>
-      <div class="panel"><div class="tbl-wrap"><table>
-        <thead><tr><th class="nosort">Email</th><th class="nosort">帳號名稱</th><th class="nosort">姓名</th><th class="nosort hide-m">公司／部門</th><th class="nosort">角色</th><th class="nosort">狀態</th><th class="nosort hide-m">申請時間</th><th class="nosort hide-m">最後使用</th><th class="nosort">操作</th></tr></thead>
-        <tbody id="userBody"></tbody></table></div></div>
+      <div class="panel" id="userList"></div>
     </div>
 
     <!-- 資料與備份 -->
@@ -275,9 +278,8 @@
         <div class="toolbar hidden" id="thumbBar"><button class="btn" id="btnThumbs">為舊圖片產生縮圖</button><span class="stat" id="thumbStat"></span></div>
         <h3 class="h">AI 名片辨識</h3>
         <div id="aiBox" class="ai-box"><span class="muted">載入中…</span></div>
-        <div class="tbl-wrap"><table>
-          <thead><tr><th class="nosort">時間</th><th class="nosort">類型</th><th class="nosort">筆數</th><th class="nosort hide-m">建立者</th><th class="nosort">操作</th></tr></thead>
-          <tbody id="backupBody"></tbody></table></div>
+        <h3 class="h">備份清單</h3>
+        <div id="backupList"></div>
         <h3 class="h">匯入名片</h3>
         <p class="muted">支援原始「名片資料管理」CSV、本系統匯出的 CSV／JSON，以及舊版單機 CRM 的 JSON 備份。名片編號相同者更新，不同者新增；匯入前會自動備份。</p>
         <input type="file" id="fileImport" accept=".csv,.json,text/csv,application/json">
@@ -290,9 +292,7 @@
     <!-- 操作紀錄 -->
     <div id="tab-audit" class="hidden">
       <div class="toolbar"><span class="stat">最近 300 筆操作</span><span class="spacer"></span><button class="btn" id="btnAuditReload">重新整理</button></div>
-      <div class="panel"><div class="tbl-wrap"><table>
-        <thead><tr><th class="nosort">時間</th><th class="nosort">使用者</th><th class="nosort">動作</th><th class="nosort">對象</th></tr></thead>
-        <tbody id="auditBody"></tbody></table></div></div>
+      <div class="panel" id="auditList"></div>
     </div>
   </main>
 </section>
@@ -302,6 +302,7 @@
 
 <script src="version.js"></script>
 <script src="scan-guess.js"></script>
+<script src="listview.js"></script>
 <script src="app.js"></script>
 <script src="showcase.js"></script>
 <script src="organize.js"></script>

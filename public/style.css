@@ -319,3 +319,58 @@ table.tm td{padding:5px 4px;border-bottom:1px solid var(--line)}
 .ai-box{font-size:13px}.ai-steps{margin:4px 0 10px;padding-left:20px}.ai-steps li{margin:4px 0}.ai-steps ul{margin:2px 0;padding-left:18px}
 .ai-form{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:8px 0}.ai-form input[type=number]{width:90px}.ai-form select{width:auto}
 .ai-help{margin-top:8px}.ai-help summary{cursor:pointer;color:var(--pri)}.ai-help li{margin:4px 0}
+
+/* ---- 共用清單元件（listview.js，規則見 rules.md）---- */
+.lv-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--line);background:#fbfcfd}
+.lv-bar .spacer{flex:1}
+.lv-seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.lv-seg button{border:0;background:#fff;padding:5px 11px;cursor:pointer;font-size:13px;color:var(--text)}
+.lv-seg button+button{border-left:1px solid var(--line)}
+.lv-seg button.on{background:var(--pri);color:#fff}
+.lv-sortsel.hidden{display:none}
+.lv-sortsel select{width:auto;padding:4px 6px;max-width:150px}
+.lv-sortsel,.lv-ps{display:inline-flex;align-items:center;gap:4px;margin:0;font-size:13px}
+.lv-ps select{width:auto;padding:4px 6px}
+.lv-menu{position:relative;display:inline-block}
+.lv-pop{position:absolute;right:0;top:calc(100% + 4px);z-index:20;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.12);display:flex;flex-direction:column;min-width:120px;padding:4px}
+.lv-pop.hidden{display:none}
+.lv-pop button{border:0;background:none;text-align:left;padding:7px 12px;cursor:pointer;border-radius:5px;font-size:13px}
+.lv-pop button:hover{background:#f1f5fb}
+.lv th{position:sticky;top:0;z-index:1}
+.lv th .lv-rz{position:absolute;top:0;right:-3px;width:8px;height:100%;cursor:col-resize;z-index:2}
+.lv th .lv-rz:hover,.lv.lv-resizing th .lv-rz{background:rgba(31,111,235,.25)}
+.lv.lv-resizing{cursor:col-resize;user-select:none}
+table.lv-fixed{table-layout:fixed}
+table.lv-fixed td,table.lv-fixed th{overflow:hidden;text-overflow:ellipsis;word-break:break-word}
+.lv-empty{text-align:center;padding:28px}
+.lv tr.sel td{background:#dfeaff}
+.lv-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;padding:12px}
+.lv-card{border:1px solid var(--line);border-radius:10px;padding:12px;background:#fff;min-width:0}
+.lv-card.clickable{cursor:pointer}.lv-card.clickable:hover{border-color:#a9c4f5;box-shadow:0 2px 10px rgba(31,111,235,.08)}
+.lv-card.sel{border-color:var(--pri);background:#f3f7ff}
+.lv-card dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 10px;margin:0;font-size:13px}
+.lv-card dt{color:var(--muted);white-space:nowrap}.lv-card dd{margin:0;word-break:break-word}
+.lv-card-act{margin-top:10px;padding-top:8px;border-top:1px dashed var(--line);white-space:normal}
+.lv-one{padding:14px;max-width:900px;margin:0 auto}
+.lv-one .lv-card{padding:18px}
+.lv-one .lv-card dl{font-size:14px;gap:5px 14px}
+.lv .pager.hidden{display:none}
+/* 名片卡片 */
+.cd-tile{display:flex;flex-direction:column;gap:8px}
+.cd-img img{width:100%;aspect-ratio:1.75;object-fit:contain;background:#f1f3f6;border-radius:6px;display:block}
+.cd-tile.full{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px}
+.cd-tile.full .cd-img img{aspect-ratio:auto}
+.cd-name{font-size:15px}.cd-co{margin:2px 0 6px}
+.cd-tags{margin-top:6px}
+@media (max-width:760px){ .cd-tile.full{grid-template-columns:1fr} .lv-cards{grid-template-columns:1fr;padding:8px} .lv-bar{padding:8px} }
+/* 標籤查公司 */
+.tc-panel{margin-bottom:14px}
+.tc-opts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.tc-opts select{width:auto}.tc-opts input[type=search]{width:180px}
+.tc-tags{display:flex;flex-wrap:wrap;gap:6px;max-height:220px;overflow:auto}
+.tc-tag{display:inline-flex;align-items:center;gap:5px;margin:0;padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--text);font-size:13px;cursor:pointer}
+.tc-tag input{margin:0}
+.tc-tag.on{background:#eef4ff;border-color:#9dbcf5;color:#1d4ed8}
+.tc-tag .n{font-size:11px;color:var(--muted);background:#f1f3f6;border-radius:999px;padding:0 6px}
+.tc-p{display:inline-block;margin:0 10px 2px 0}
+.chip.on{background:#1d4ed8;color:#fff;border-color:#1d4ed8}

@@ -345,30 +345,31 @@ function batchQuery(){
       <div class="bq-btns"><button class="btn pri" type="submit">查詢</button> <button class="btn" type="button" data-clear>清除</button></div>
     </form>
     <div class="stat" id="bqStat" style="margin:8px 0"></div>
-    <div class="tbl-wrap"><table><thead><tr><th class="nosort">批號</th><th class="nosort">建立</th><th class="nosort">處理人員</th><th class="nosort">張數</th><th class="nosort hide-m">最後處理</th><th class="nosort">操作</th></tr></thead><tbody id="bqBody"></tbody></table></div>
+    <div id="bqList"></div>
     </div><div class="foot"><button class="btn pri" data-x>關閉</button></div>`);
   m.querySelector('.modal').classList.add('wide');
   m.querySelector('[data-x]').onclick=()=>m.remove();
   let rows=[];
+  const creatorOf=b=>{ const cr=(b.people||[]).find(p=>p.kind==='create'); return cr?pName(cr):b.created_by||'—'; };
+  const lv=ListView(m.querySelector('#bqList'),{id:'batches',title:'掃描批次',sort:{k:'created_at',dir:-1},pageSize:20,empty:'沒有符合的批次',count:false,cols:[
+    {k:'id',label:'批號',nw:1,val:b=>b.id+(b.note?'\n'+b.note:''),sort:b=>b.id,html:b=>`<b>${esc(b.id)}</b>${b.note?`<br><span class="muted">${esc(b.note)}</span>`:''}`},
+    {k:'created_at',label:'建立',nw:1,val:b=>creatorOf(b)+' '+fmtTime(b.created_at),sort:b=>b.created_at||'',html:b=>`${esc(creatorOf(b))}<br><span class="muted">${esc(fmtTime(b.created_at))}</span>`},
+    {k:'people',label:'處理人員',val:b=>Object.values((b.people||[]).reduce((o,p)=>{ (o[p.email]||=( {n:pName(p),k:[]} )).k.push(PEOPLE_KIND[p.kind]||p.kind); return o; },{})).map(x=>x.n+' '+x.k.join('、')).join('\n'),html:b=>batchPeopleHtml(b)},
+    {k:'total',label:'張數',nw:1,sort:b=>String(b.total).padStart(6,'0'),val:b=>`${b.total} 張`+(b.pending?`，待修改 ${b.pending}`:'')+(b.saved?`，已存檔 ${b.saved}`:''),html:b=>`${b.total} 張${b.pending?`<br><span class="muted">待修改 ${b.pending}</span>`:''}${b.saved?`<br><span class="muted">已存檔 ${b.saved}</span>`:''}`},
+    {k:'last_at',label:'最後處理',m:1,nw:1,val:b=>fmtTime(b.last_at),sort:b=>b.last_at||''}],
+    actions:b=>`<button class="btn sm pri" data-open="${esc(b.id)}">開啟</button> <button class="btn sm" data-ren="${esc(b.id)}">修改批號</button>`});
   const run=async()=>{
     const qs=new URLSearchParams(); [['q','#bqQ'],['person','#bqP'],['from','#bqFrom'],['to','#bqTo']].forEach(([k,s])=>{ const v=m.querySelector(s).value.trim(); if(v) qs.set(k,v); });
     m.querySelector('#bqStat').textContent='查詢中…';
     try{ rows=(await api('scan/batches'+(qs.toString()?'?'+qs:''))).batches; }catch(e){ m.querySelector('#bqStat').textContent=e.message; return; }
     m.querySelector('#bqStat').textContent=`共 ${rows.length} 個批次`+(rows.length>=500?'（只顯示最近 500 個，請加條件縮小範圍）':'');
-    m.querySelector('#bqBody').innerHTML=rows.map((b,i)=>{ const cr=(b.people||[]).find(p=>p.kind==='create');
-      return `<tr><td class="nw"><b>${esc(b.id)}</b>${b.note?`<br><span class="muted">${esc(b.note)}</span>`:''}</td>
-      <td class="nw">${esc(cr?pName(cr):b.created_by||'—')}<br><span class="muted">${esc(fmtTime(b.created_at))}</span></td>
-      <td>${batchPeopleHtml(b)}</td>
-      <td class="nw">${b.total} 張${b.pending?`<br><span class="muted">待修改 ${b.pending}</span>`:''}${b.saved?`<br><span class="muted">已存檔 ${b.saved}</span>`:''}</td>
-      <td class="muted hide-m nw">${esc(fmtTime(b.last_at))}</td>
-      <td class="actions nw"><button class="btn sm pri" data-open="${i}">開啟</button> <button class="btn sm" data-ren="${i}">修改批號</button></td></tr>`; }).join('')
-      ||'<tr><td colspan="6" class="muted" style="text-align:center;padding:20px">沒有符合的批次</td></tr>';
+    lv.set(rows,true);
   };
   m.querySelector('#bqForm').addEventListener('submit',e=>{ e.preventDefault(); run(); });
   m.querySelector('[data-clear]').onclick=()=>{ m.querySelector('#bqForm').reset(); run(); };
-  m.querySelector('#bqBody').addEventListener('click',e=>{
+  m.querySelector('#bqList').addEventListener('click',e=>{
     const t=e.target.closest('[data-open],[data-ren]'); if(!t) return;
-    const b=rows[+(t.dataset.open??t.dataset.ren)]; if(!b) return;
+    const id=t.dataset.open??t.dataset.ren, b=rows.find(x=>x.id===id); if(!b) return;
     if(t.dataset.open!==undefined){ m.remove(); lsSet(LAST_BATCH_KEY,b.id); switchTab('review/'+b.id); }
     else renameBatch(b,async nb=>{ await run(); if(curTab==='scan'){ fillBatchSelect($('#scanBatchSel'),scBatch); scanMeta(); } if(curTab==='review'){ fillBatchSelect($('#rvBatchSel'),rvBatch); } });
   });

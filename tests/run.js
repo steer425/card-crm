@@ -550,6 +550,20 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
   await call(ADMIN, 'ai/settings', 'PUT', { enabled: true, order: ['claude', 'openai'], daily_usd: 0.3, monthly_usd: 3 });
 }
 
+// ---- 共用清單元件：Excel 匯出檔格式（不需瀏覽器）----
+{
+  const vm = await import('node:vm'), fsm = await import('node:fs');
+  const ctx = { esc: x => String(x), TextEncoder, Uint8Array, DataView, Array, String, Math, Object, JSON };
+  vm.createContext(ctx); vm.runInContext(fsm.readFileSync(new URL('../public/listview.js', import.meta.url), 'utf8') + ';this.lvXlsx=lvXlsx;', ctx);
+  const z = ctx.lvXlsx(['編號', '公司'], [['00012', '甲公司 & <乙>'], ['00013', '']], '名片');
+  const dv = new DataView(z.buffer), e = z.length - 22;
+  const names = []; let p = dv.getUint32(e + 16, true);
+  for (let i = 0; i < dv.getUint16(e + 10, true); i++) { const n = dv.getUint16(p + 28, true); names.push(new TextDecoder().decode(z.slice(p + 46, p + 46 + n))); p += 46 + n + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true); }
+  const txt = new TextDecoder().decode(z);
+  ok(dv.getUint32(0, true) === 0x04034b50 && dv.getUint32(e, true) === 0x06054b50 && names.includes('xl/worksheets/sheet1.xml') && names.length === 6, '清單匯出：Excel 檔為合法 zip（6 個檔案）');
+  ok(txt.includes('<t xml:space="preserve">00012</t>') && txt.includes('甲公司 &amp; &lt;乙&gt;'), '清單匯出：Excel 保留前導零並跳脫特殊字元');
+}
+
 // ---- 停用 ----
 await call(ADMIN, 'users/' + encodeURIComponent(VW), 'PUT', { status: 'disabled' });
 ok((await call(VW, 'cards')).status === 403, '停用後無法讀取');
