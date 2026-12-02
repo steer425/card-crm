@@ -81,10 +81,11 @@ function viewCard(id){
       <div class="detail"><dl>
         ${FIELDS.map(f=>`<dt>${f.label}</dt><dd style="white-space:pre-wrap">${f.k==='email'&&c.email?c.email.split(/[;；,，\s]+/).filter(Boolean).map(e=>`<a href="mailto:${esc(e)}">${esc(e)}</a>`).join('；'):esc(c[f.k])||'<span class="muted">—</span>'}</dd>`).join('')}
         <dt>角色</dt><dd>${rolesHtml(c)||'<span class="muted">—</span>'}</dd>
+        <dt>標籤</dt><dd>${tagsHtml(c)||'<span class="muted">—</span>'}</dd>
         <dt>最後修改</dt><dd class="muted">${esc(c._by||'')}　${esc(fmtTime(c._v))}</dd>
       </dl></div>
     </div>
-    <div class="foot"><span class="muted" style="margin-right:auto">鍵盤 ← → 可瀏覽個人照片</span>${canEdit()?'<button class="btn" data-e>編輯資料</button>':''}<button class="btn pri" data-x>關閉</button></div>`;
+    <div class="foot"><span class="muted" style="margin-right:auto">鍵盤 ← → 可瀏覽個人照片</span><button class="btn" data-co>同公司名片</button>${canEdit()?'<button class="btn" data-e>編輯資料</button>':''}<button class="btn pri" data-x>關閉</button></div>`;
   }
   async function setSlot(slot,file){
     const c=card(); let image='';
@@ -93,7 +94,8 @@ function viewCard(id){
     catch(e){ if(e.status===409||e.status===404) await loadCards(false); throw e; }
   }
   box.addEventListener('click',e=>{
-    const t=e.target.closest('[data-side],[data-flip],[data-ph],[data-go],[data-zoom],[data-up],[data-rm],[data-e],[data-x]'); if(!t) return;
+    const t=e.target.closest('[data-side],[data-flip],[data-ph],[data-go],[data-zoom],[data-up],[data-rm],[data-e],[data-x],[data-co]'); if(!t) return;
+    if(t.dataset.co!==undefined){ m.remove(); openCompanyOf(id); return; }
     if(t.dataset.side!==undefined){ side=+t.dataset.side; render(); }
     else if(t.dataset.flip!==undefined){ side=1-side; render(); }
     else if(t.dataset.ph){ ph=(ph+ +t.dataset.ph+3)%3; render(); }

@@ -74,6 +74,7 @@
     <div class="brand">名片 CRM <button type="button" class="ver" id="verBtn" title="查看版本更新內容"></button></div>
     <nav>
       <button data-tab="cards" class="active">客戶名片</button>
+      <button data-tab="companies" id="navCompanies">公司查詢</button>
       <button data-tab="add" id="navAdd">新增客戶</button>
       <button data-tab="scan" id="navScan">掃描暫存</button>
       <button data-tab="review" id="navReview">暫存修改</button>
@@ -89,6 +90,7 @@
     <!-- 客戶名片 -->
     <div id="tab-cards">
       <form class="panel pad search-panel" id="searchForm" autocomplete="off">
+        <div class="fuzzy-row"><label for="sf_any">🔍 模糊搜尋（全部欄位）</label><input type="search" id="sf_any" data-fz placeholder="輸入任何關鍵字：公司、姓名、電話、Email、地址、標籤⋯ 多個關鍵字用空白隔開，打錯一兩個字也找得到"></div>
         <div class="sgrid">
           <div><label for="sf_id">名片編號</label><input type="search" id="sf_id" data-f="id"></div>
           <div><label for="fCat">分類</label><select id="fCat"><option value="">全部分類</option></select></div>
@@ -109,6 +111,7 @@
             <option value="r_dm">決策主管</option><option value="r_pro">專業人員</option>
             <option value="r_sales">業務窗口</option><option value="r_admin">行政窗口</option><option value="r_fin">財務窗口</option>
           </select></div>
+          <div class="span2"><label>標籤</label><div class="tag-filter"><div id="sfTags"></div><select id="fTagMode" title="選多個標籤時"><option value="all">全部符合</option><option value="any">任一符合</option></select></div></div>
           <div class="more"><label for="fImg">名片圖片</label><select id="fImg"><option value="">不限</option><option value="1">有名片圖片</option><option value="0">尚無名片圖片</option></select></div>
           <div class="more span2"><label for="sf_from">建檔日期</label><div class="range"><input type="date" id="sf_from" data-f="from"><span>～</span><input type="date" id="sf_to" data-f="to"></div></div>
         </div>
@@ -117,6 +120,9 @@
           <button type="reset" class="btn sm" id="btnClearCond">清除條件</button>
           <span class="stat" id="stat"></span>
           <span class="spacer"></span>
+          <button type="button" class="btn" id="btnTagMgr">標籤管理</button>
+          <button type="button" class="btn" id="btnBulkTag" title="對目前查詢結果加上或移除標籤">批次標籤</button>
+          <button type="button" class="btn" id="btnCopyEmails" title="複製目前查詢結果的 Email，方便群發">複製 Email</button>
           <button type="button" class="btn" id="btnExpCsv2">匯出 CSV</button>
           <button type="button" class="btn pri" id="btnAdd">＋ 新增名片</button>
         </div>
@@ -135,6 +141,22 @@
           <button class="btn sm" id="pgNext">下一頁</button>
         </div>
       </div>
+    </div>
+
+    <!-- 公司查詢：同公司多窗口自動歸戶 -->
+    <div id="tab-companies" class="hidden">
+      <div class="co-grid">
+        <div class="panel pad co-left">
+          <input type="search" id="coSearch" placeholder="搜尋公司、姓名、標籤⋯">
+          <div class="co-opts"><label><input type="checkbox" id="coMulti"> 只看多位窗口的公司</label><span class="stat" id="coStat"></span></div>
+          <ul class="co-tree" id="coTree"></ul>
+        </div>
+        <div class="co-right" id="coRight">
+          <div class="panel pad co-top"><div id="coHead"></div><div class="tbl-wrap co-list" id="coList"></div></div>
+          <div class="panel pad co-bottom" id="coDetail"></div>
+        </div>
+      </div>
+      <p class="muted" style="font-size:12px">同一家公司的名片會自動歸在一起：公司名稱寫法不同（例如有無「股份有限公司」、全形半形、臺／台）也會歸戶；沒填中文公司名的名片，會依英文縮稱或公司 Email 網域歸戶。</p>
     </div>
 
     <!-- 新增客戶（掃描名片） -->
@@ -274,6 +296,7 @@
 <script src="scan-guess.js"></script>
 <script src="app.js"></script>
 <script src="showcase.js"></script>
+<script src="organize.js"></script>
 <script src="imgfix.js"></script>
 <script src="scan.js"></script>
 </body>

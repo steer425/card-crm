@@ -466,7 +466,7 @@ function rvOpen(id){
         <button type="submit" class="btn pri">存檔為客戶名片</button>
       </div></form></div>`}`;
   if(!saved){
-    const fm=rvForm();
+    const fm=rvForm(); initTagSlots(fm);
     ed.querySelectorAll('select[data-li]').forEach(s=>s.onchange=()=>{
       const k=s.value; s.closest('.ocr-line').classList.toggle('used',!!k); if(!k) return;
       const el=fm.elements[k], val=cleanFor(k,lines[+s.dataset.li].t);

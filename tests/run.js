@@ -338,6 +338,36 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
   ok(['login', 'login_fail', 'password_change', 'password_reset'].every(a => r.data.logs.some(l => l.action === a)), '登入／密碼相關操作有紀錄');
 }
 
+// ---- 標籤 ----
+{
+  r = await call(ED, 'cards', 'POST', { company: '標籤公司' + uniq, name: '標籤人', tags: '潛在客戶, 2026 電腦展、潛在客戶；供應商 ,  ' });
+  ok(r.status === 201 && r.data.card.tags === '潛在客戶, 2026 電腦展, 供應商', '標籤整理：分隔符號統一、去重複、去空白 → ' + r.data.card.tags);
+  const t1 = r.data.card;
+  r = await call(ED, 'cards', 'POST', { company: '標籤公司' + uniq + '股份有限公司', name: '標籤人二' });
+  const t2 = r.data.card;
+  r = await call(ED, 'cards/tags', 'POST', { ids: [t1.id, t2.id], add: ['VIP' + uniq], remove: ['供應商'] });
+  ok(r.status === 200 && r.data.changed === 2, '批次加標籤 / 移除標籤');
+  let all = (await call(ED, 'cards')).data.cards;
+  const g1 = all.find(c => c.id === t1.id), g2 = all.find(c => c.id === t2.id);
+  ok(g1.tags === '潛在客戶, 2026 電腦展, VIP' + uniq && g2.tags === 'VIP' + uniq, '批次標籤結果正確');
+  ok((await call(VW, 'cards/tags', 'POST', { ids: [t1.id], add: ['x'] })).status === 403, '檢視者不能改標籤');
+  r = await call(ED, 'cards/tags', 'POST', { rename: { from: 'vip' + uniq, to: '重要客戶' + uniq } });
+  ok(r.status === 200 && r.data.changed === 2, '標籤改名（不分大小寫）');
+  all = (await call(ED, 'cards')).data.cards;
+  ok(all.find(c => c.id === t2.id).tags === '重要客戶' + uniq, '改名後名片上的標籤已更新');
+  r = await call(ED, 'cards/tags', 'POST', { rename: { from: '重要客戶' + uniq, to: '' } });
+  all = (await call(ED, 'cards')).data.cards;
+  ok(r.data.changed === 2 && !all.find(c => c.id === t2.id).tags, '刪除標籤：從所有名片移除');
+  // 匯入舊格式（沒有 tags 欄位）不會清掉原本的標籤
+  const cur = all.find(c => c.id === t1.id), { tags, _v, _by, ...noTags } = cur;
+  r = await call(ADMIN, 'cards/import', 'POST', { cards: [{ ...noTags, title: '匯入改職稱' }] });
+  all = (await call(ED, 'cards')).data.cards;
+  const after = all.find(c => c.id === t1.id);
+  ok(r.status === 200 && after.title === '匯入改職稱' && after.tags === cur.tags, '匯入沒有標籤欄的資料，保留原本標籤');
+  r = await call(ADMIN, 'cards/import', 'POST', { cards: [{ ...noTags, tags: '新標籤' }] });
+  ok((await call(ED, 'cards')).data.cards.find(c => c.id === t1.id).tags === '新標籤', '匯入有標籤欄時以匯入為準');
+}
+
 // ---- 停用 ----
 await call(ADMIN, 'users/' + encodeURIComponent(VW), 'PUT', { status: 'disabled' });
 ok((await call(VW, 'cards')).status === 403, '停用後無法讀取');

@@ -25,18 +25,19 @@ const FIELDS = [
 const ROLE_FIELDS = [
   {k:'r_dm',label:'決策主管'},{k:'r_pro',label:'專業人員'},{k:'r_sales',label:'業務窗口'},
   {k:'r_admin',label:'行政窗口'},{k:'r_fin',label:'財務窗口'}];
-const CSV_HEAD = ['名片編號','分類','中文公司/機構','英文縮稱','中文姓名','英文名','職稱','部門','公司電話','手機','Line','Email','地址','應用','合作項目','決策\n主管','專業\n人員','業務\n窗口','行政\n窗口','財務\n窗口','認識來源','建檔日期\nyyyymmdd','備註'];
-const CSV_KEYS = ['id','cat','company','abbr','name','ename','title','dept','tel','mobile','line','email','addr','app','coop','r_dm','r_pro','r_sales','r_admin','r_fin','source','created','note'];
+const CSV_HEAD_TAGS = '標籤';
+const CSV_HEAD = ['名片編號','分類','中文公司/機構','英文縮稱','中文姓名','英文名','職稱','部門','公司電話','手機','Line','Email','地址','應用','合作項目','決策\n主管','專業\n人員','業務\n窗口','行政\n窗口','財務\n窗口','認識來源','建檔日期\nyyyymmdd','備註',CSV_HEAD_TAGS];
+const CSV_KEYS = ['id','cat','company','abbr','name','ename','title','dept','tel','mobile','line','email','addr','app','coop','r_dm','r_pro','r_sales','r_admin','r_fin','source','created','note','tags'];
 const LIST_COLS = [
   {k:'id',label:'編號',nw:1},{k:'cat',label:'分類',nw:1},{k:'company',label:'公司/機構'},{k:'name',label:'姓名'},
   {k:'title',label:'職稱',m:1},{k:'mobile',label:'手機',m:1,nw:1},{k:'tel',label:'公司電話',m:1,nw:1},{k:'email',label:'Email',m:1},
-  {k:'_roles',label:'角色',nosort:1,m:1,nw:1},{k:'created',label:'建檔日期',m:1,nw:1},{k:'_img',label:'圖片',nw:1}];
+  {k:'_roles',label:'角色',nosort:1,m:1,nw:1},{k:'tags',label:'標籤',m:1},{k:'created',label:'建檔日期',m:1,nw:1},{k:'_img',label:'圖片',nw:1}];
 const ROLE_NAMES = {admin:'管理員', editor:'編輯者', viewer:'檢視者'};
 const STATUS_NAMES = {pending:'待審核', approved:'已核准', rejected:'已拒絕', disabled:'已停用'};
 const ACTION_NAMES = {card_create:'新增名片',card_update:'修改名片',card_delete:'刪除名片',card_import:'匯入名片',
   user_apply:'申請帳號',user_approve:'核准帳號',user_reject:'拒絕申請',user_disable:'停用帳號',user_reset:'改回待審',user_update:'修改帳號',
   user_delete:'刪除帳號',user_add:'加入帳號',user_bootstrap_admin:'初始管理員',backup_create:'手動備份',backup_download:'下載備份',backup_restore:'還原備份',
-  card_image:'更換名片圖片/照片',scan_batch_create:'建立掃描批號',scan_item_discard:'捨棄暫存名片',
+  card_image:'更換名片圖片/照片',card_tags:'批次標籤',tag_rename:'標籤改名/刪除',scan_batch_create:'建立掃描批號',scan_item_discard:'捨棄暫存名片',
   login:'登入',login_fail:'登入失敗',password_change:'設定/修改密碼',password_reset:'重設密碼',scan_batch_rename:'修改批號'};
 
 /* ---------- 工具 ---------- */
@@ -87,7 +88,7 @@ function confirmBox(msg,onYes,yesText='確定刪除'){
 async function busy(btn,fn){ if(btn){btn.disabled=true;} try{ return await fn(); } catch(e){ alertBox(e.message); } finally{ if(btn) btn.disabled=false; } }
 
 /* ---------- 狀態 ---------- */
-let via='', me=null, myEmail='', cards=[], cardVersion=0, loadedOnce=false;
+let via='', me=null, myEmail='', cards=[], cardVersion=0, loadedOnce=false, cardsRev=0;
 const canEdit=()=>me&&(me.role==='admin'||me.role==='editor');
 const isAdmin=()=>me&&me.role==='admin';
 
@@ -199,7 +200,8 @@ $('#applyForm').addEventListener('submit',e=>{
 async function enterApp(){
   show('#appView');
   $('#whoName').textContent=`${me.display||myEmail}（${ROLE_NAMES[me.role]}）`;
-  ['#navAdd','#navScan','#navReview'].forEach(s=>$(s).classList.toggle('hidden',!canEdit()));
+  ['#navAdd','#navScan','#navReview','#btnBulkTag'].forEach(s=>$(s).classList.toggle('hidden',!canEdit()));
+  initTagFilter();
   ['#navUsers','#navData','#navAudit'].forEach(s=>$(s).classList.toggle('hidden',!isAdmin()));
   $('#btnAdd').classList.toggle('hidden',!canEdit());
   $('#btnLogout').onclick=logout; $('#btnMyAcct').onclick=()=>myAccount(false);
@@ -224,15 +226,15 @@ async function loadCards(full){
     }
     const changed=r.full||r.cards.length||r.deleted.length;
     cardVersion=Math.max(cardVersion,r.version||0);
-    if(changed){ buildCatFilter(); renderCards(); }
+    if(changed){ cardsRev++; buildCatFilter(); renderCards(); coRefresh(); }
     setSync(true);
   }catch(e){ setSync(false,e.status===401?'需重新登入':'離線'); if(full) alertBox(e.message); }
 }
 const syncNow=()=>{ loadCards(false); if(isAdmin()) refreshPending(); };
-function applyLocal(card){ const i=cards.findIndex(c=>c.id===card.id); if(i>=0) cards[i]=card; else cards.push(card); buildCatFilter(); renderCards(); }
+function applyLocal(card){ const i=cards.findIndex(c=>c.id===card.id); if(i>=0) cards[i]=card; else cards.push(card); cardsRev++; buildCatFilter(); renderCards(); }
 
 /* ---------- 分頁籤 ---------- */
-const TABS=['cards','add','scan','review','users','data','audit'];
+const TABS=['cards','companies','add','scan','review','users','data','audit'];
 const TAB_HOOKS={};   // 其他檔案（scan.js）註冊：TAB_HOOKS.scan={enter(){},leave(){}}
 let curTab='';
 document.querySelectorAll('header nav button').forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
@@ -274,7 +276,7 @@ function matchText(vals,q){
   return q.toLowerCase().split(/\s+/).every(t=>hay.includes(t));
 }
 function filtered(){
-  const cond=searchConds(), cat=$('#fCat').value, role=$('#fRole').value, img=$('#fImg').value;
+  const cond=searchConds(), cat=$('#fCat').value, role=$('#fRole').value, img=$('#fImg').value, fz=fuzzyTokens($('#sf_any').value);
   const from=(cond.from||'').replace(/-/g,''), to=(cond.to||'').replace(/-/g,'');
   delete cond.from; delete cond.to;
   let list=cards.filter(c=>{
@@ -284,6 +286,8 @@ function filtered(){
     if(img==='0' && (c.img_front||c.img_back)) return false;
     if(from && !(c.created && c.created>=from)) return false;
     if(to && !(c.created && c.created<=to)) return false;
+    if(!tagFilterOk(c)) return false;
+    if(fz.length && !fuzzyMatch(c,fz)) return false;
     for(const [k,q] of Object.entries(cond)){
       const vals=SEARCH_HAY[k]?SEARCH_HAY[k](c):[c[k]];
       if(matchText(vals,q)) continue;
@@ -305,7 +309,7 @@ function renderCards(){
   const list=filtered(), ps=+$('#pageSize').value, pages=Math.max(1,Math.ceil(list.length/ps));
   if(page>pages) page=pages;
   const rows=list.slice((page-1)*ps,page*ps);
-  const cell=(c,k)=>k==='_roles'?rolesHtml(c):k==='_img'?((c.img_front||c.img_back)?'<span title="有名片圖片">📇</span>':'')+([c.photo1,c.photo2,c.photo3].some(Boolean)?'<span title="有個人照片">👤</span>':''):esc(c[k]);
+  const cell=(c,k)=>k==='_roles'?rolesHtml(c):k==='tags'?tagsHtml(c):k==='_img'?((c.img_front||c.img_back)?'<span title="有名片圖片">📇</span>':'')+([c.photo1,c.photo2,c.photo3].some(Boolean)?'<span title="有個人照片">👤</span>':''):esc(c[k]);
   $('#tbody').innerHTML=rows.length?rows.map(c=>`<tr class="clickable" data-row="${esc(c.id)}">${LIST_COLS.map(col=>`<td class="${col.m?'hide-m':''} ${col.nw?'nw':''}">${cell(c,col.k)}</td>`).join('')}
     <td class="actions"><button class="btn sm" data-view="${esc(c.id)}">檢視</button>${canEdit()?` <button class="btn sm" data-edit="${esc(c.id)}">編輯</button> <button class="btn sm danger" data-del="${esc(c.id)}">刪除</button>`:''}</td></tr>`).join('')
     :`<tr><td colspan="${LIST_COLS.length+1}" class="muted" style="text-align:center;padding:30px">${cards.length?'沒有符合條件的名片':'目前沒有名片資料'}</td></tr>`;
@@ -336,11 +340,13 @@ function fieldInputs(c,opts={}){
   return `${FIELDS.map(f=>`<div class="${f.span?'span'+f.span:''}"><label>${f.label}${f.k==='id'&&opts.idHint?'<span class="muted">（'+opts.idHint+'）</span>':''}</label>
       ${f.area?`<textarea name="${f.k}" rows="2">${esc(c[f.k])}</textarea>`:
       `<input type="text" name="${f.k}" value="${esc(c[f.k])}" ${f.k==='cat'?`list="catList${opts.sfx||''}"`:''} ${f.k==='id'&&opts.idLocked?'readonly style="background:#f3f5f8"':''}>`}</div>`).join('')}
+    <div class="span3"><label>標籤 <span class="muted">（例如：2026 電腦展、潛在客戶、供應商；輸入後按 Enter）</span></label><div class="tag-slot"></div><input type="hidden" name="tags" value="${esc(c.tags||'')}"></div>
     <div class="span3"><label>角色</label><div class="checks">${ROLE_FIELDS.map(r=>`<label><input type="checkbox" name="${r.k}" ${c[r.k]?'checked':''}> ${r.label}</label>`).join('')}</div></div>
     <datalist id="catList${opts.sfx||''}">${cats.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`;
 }
 function readForm(fm){
   const d={}; FIELDS.forEach(f=>d[f.k]=fm.elements[f.k].value.trim());
+  if(fm.elements.tags){ const box=fm.querySelector('.tag-slot'); if(box&&box._ti) fm.elements.tags.value=box._ti.get().join(', '); d.tags=fm.elements.tags.value; }
   ROLE_FIELDS.forEach(r=>d[r.k]=fm.elements[r.k].checked?'V':''); return d;
 }
 function localCheck(d){
@@ -357,6 +363,7 @@ function editCard(id){
     ${fieldInputs(c,{idLocked:!isNew,idHint:isNew?'留空自動編號':''})}
     </div><div class="err" id="cfErr"></div></form>
     <div class="foot"><button class="btn" data-n>取消</button><button class="btn pri" data-y>儲存</button></div>`);
+  initTagSlots(m);
   m.querySelector('[data-n]').onclick=()=>m.remove();
   const save=()=>busy(m.querySelector('[data-y]'),async()=>{
     const d=readForm(m.querySelector('#cardForm')), er=m.querySelector('#cfErr');
@@ -372,13 +379,13 @@ function editCard(id){
 function delCard(id){
   const c=cards.find(x=>x.id===id); if(!c||!canEdit()) return;
   confirmBox(`確定要刪除名片「${c.id} ${c.name||c.ename||''}（${c.company||''}）」嗎？\n刪除後可由管理員從每日備份找回。`,()=>busy(null,async()=>{
-    try{ await api('cards/'+encodeURIComponent(id)+'?v='+c._v,{method:'DELETE'}); cards=cards.filter(x=>x.id!==id); buildCatFilter(); renderCards(); toast('已刪除'); }
+    try{ await api('cards/'+encodeURIComponent(id)+'?v='+c._v,{method:'DELETE'}); cards=cards.filter(x=>x.id!==id); cardsRev++; buildCatFilter(); renderCards(); toast('已刪除'); }
     catch(e){ loadCards(false); throw e; }
   }));
 }
 
 /* ============ 新增客戶（掃描名片） ============ */
-function buildAddForm(){ $('#addGrid').innerHTML=fieldInputs({created:today()},{idHint:'留空自動編號',sfx:'Add'}); }
+function buildAddForm(){ $('#addGrid').innerHTML=fieldInputs({created:today()},{idHint:'留空自動編號',sfx:'Add'}); initTagSlots($('#addGrid')); }
 const addForm=$('#addForm');
 addForm.addEventListener('input',e=>{ if(['name','email','mobile','company'].includes(e.target.name)) checkDup(); });
 function dupHits(d){
@@ -636,7 +643,8 @@ function cardsFromCsv(text){
   const head=rows[0].map(h=>h.replace(/\s/g,''));
   const idx=CSV_HEAD.map(h=>head.indexOf(h.replace(/\s/g,'')));
   if(idx[0]<0) throw new Error('找不到「名片編號」欄位，請確認 CSV 格式。');
-  return rows.slice(1).map(r=>{const d={}; CSV_KEYS.forEach((k,i)=>d[k]=idx[i]>=0?(r[idx[i]]||'').trim():''); d.id=d.id.replace(/^="?|"$/g,''); return d;})
+  // 舊格式 CSV 沒有「標籤」欄時不帶 tags，伺服器會保留原本的標籤
+  return rows.slice(1).map(r=>{const d={}; CSV_KEYS.forEach((k,i)=>{ if(idx[i]>=0) d[k]=(r[idx[i]]||'').trim(); else if(k!=='tags') d[k]=''; }); d.id=d.id.replace(/^="?|"$/g,''); return d;})
     .filter(d=>d.id && CSV_KEYS.slice(1).some(k=>d[k]));
 }
 $('#fileImport').onchange=e=>{
