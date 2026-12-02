@@ -245,11 +245,16 @@ async function readXlsx(buf){
   return Array.from(rows,r=>r||[]);
 }
 // 依標題對應到系統欄位（標題與「名片資料管理」格式相同，空白與換行不計）
-function hsRowsToCards(rows){
-  const hi=rows.findIndex(r=>r.some(c=>String(c).replace(/\s/g,'')==='名片編號'||String(c).replace(/\s/g,'')==='中文姓名'));
-  if(hi<0) throw new Error('找不到標題列（需要有「名片編號」或「中文姓名」欄位）');
-  const head=rows[hi].map(h=>String(h).replace(/\s/g,''));
-  const idx=CSV_HEAD.map(h=>head.indexOf(h.replace(/\s/g,'')));
+// 找標題列：前 10 列裡認得最多欄位標題的那一列（標題可用其他寫法，例如「姓名」「公司名稱/機構」，見 app.js 的 CSV_ALIASES）
+function hsHeadRow(rows){
+  let hi=-1, best=1;
+  rows.slice(0,10).forEach((r,i)=>{ const n=csvHeaderMap(r).idx.filter(x=>x>=0).length; if(n>best){ best=n; hi=i; } });
+  return hi;
+}
+function hsRowsToCards(rows,idxOverride){
+  const hi=hsHeadRow(rows);
+  if(hi<0) throw new Error('找不到標題列（第一列要有欄位名稱，例如「名片編號」「姓名」「公司」）');
+  const idx=idxOverride||csvHeaderMap(rows[hi]).idx;
   return rows.slice(hi+1).map((r,i)=>{ const d={_row:hi+i+2}; CSV_KEYS.forEach((k,j)=>{ if(idx[j]>=0) d[k]=String(r[idx[j]]??'').trim(); });
     d.id=String(d.id||'').replace(/^="?|"$/g,''); ROLE_FIELDS.forEach(f=>{ d[f.k]=d[f.k]&&!/^(0|n|no|否|false)$/i.test(d[f.k])?'V':''; }); return d; })
     .filter(d=>['company','name','ename','email','mobile','tel'].some(k=>d[k]));
@@ -335,7 +340,7 @@ function hsEntries(){
   return list;
 }
 const hsLine=(d,keys)=>keys.map(([l,k])=>d&&d[k]?`<div><span class="muted">${l}</span> ${esc(d[k])}</div>`:'').join('');
-const HS_SHOW=[['編號','id'],['公司','company'],['姓名','name'],['英文','ename'],['職稱','title'],['手機','mobile'],['Email','email']];
+const HS_SHOW=[['編號','id'],['公司','company'],['姓名','name'],['英文','ename'],['職稱','title'],['電話','tel'],['手機','mobile'],['Email','email'],['地址','addr']];
 const HS_PICK_MAX=60;   // 資料筆數超過時，對照改用輸入列號
 const HS_COLS=[
     {k:'seq',label:'#',nw:1,val:e=>e.it?String(e.it.seq):'—',sort:e=>e.it?String(e.it.seq).padStart(5,'0'):'99999'+String(e.j).padStart(5,'0')},
@@ -377,7 +382,9 @@ $('#hsData').onchange=async e=>{
     if(/\.xlsx$/i.test(f.name)) rows=await readXlsx(await f.arrayBuffer());
     else if(/\.xls$/i.test(f.name)) throw new Error('請在 Excel 另存成 .xlsx 或 CSV 再上傳');
     else { let t=await f.text(); if(t.includes('�')){ try{ t=new TextDecoder('big5').decode(await f.arrayBuffer()); }catch(x){} } rows=parseCsv(t.replace(/^﻿/,'')); }
-    let list=hsRowsToCards(rows), name=f.name;
+    const hi=hsHeadRow(rows), map=hi>=0?csvHeaderMap(rows[hi]):null;
+    let idx=null; if(map&&map.unknown.length){ idx=await csvMapDialog(map,rows[hi+1]); if(!idx) return; }
+    let list=hsRowsToCards(rows,idx), name=f.name;
     if(!list.length) throw new Error('檔案裡沒有名片資料');
     const max=UPLOAD_RULES.sheet.maxRows;
     if(list.length>max){   // 筆數太多：分段處理

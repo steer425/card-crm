@@ -695,6 +695,23 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
   ok(sb.R.sheet.maxRows === 1000 && sb.R.pdf.maxPages === 30, '上傳檢查：筆數與頁數上限設定');
 }
 
+// ---- v1.15.0 CSV 欄位標題的其他寫法、特殊符號（單元測試）----
+{
+  const src = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const pick = (from, to) => src.slice(src.indexOf(from), src.indexOf(to));
+  const code = pick('const CSV_HEAD_TAGS', '// 客戶名片清單的欄位') + pick('function parseCsv', 'function cardsFromCsv') + ';this.m=csvHeaderMap;this.p=parseCsv;this.K=CSV_KEYS;';
+  const sb = {}; vm.runInNewContext(code, sb);
+  const csv = '\ufeff名片編號,分類,公司名稱/機構,公司英文簡稱,姓名,英文姓名,職稱,部門,公司電話,手機,LINE ID,Email,公司地址,自訂欄\n'
+    + '01048,G01,聯合醫事法政研究中心,united medical,劉威佐,"Dr. Wei-Tso (Wayne), LIU",律師／專利代理人,,(02)7755-7538#12,,,wayne.liu@umed.com.tw,"Bldg 1/885 Mountain Hwy, Bayswater VIC 3153澳洲",x\n';
+  const rows = sb.p(csv.replace(/^\ufeff/, '')), mp = sb.m(rows[0]);
+  const d = Object.fromEntries(sb.K.map((k, i) => [k, mp.idx[i] >= 0 ? rows[1][mp.idx[i]] : undefined]));
+  ok(d.company === '聯合醫事法政研究中心' && d.abbr === 'united medical' && d.name === '劉威佐' && d.line === '' && d.addr.startsWith('Bldg 1/885'), 'CSV 標題：公司名稱/機構、公司英文簡稱、姓名、LINE ID、公司地址都對應得到');
+  ok(d.ename === 'Dr. Wei-Tso (Wayne), LIU' && d.title === '律師／專利代理人' && d.tel === '(02)7755-7538#12', 'CSV 特殊符號：引號內逗號、括號、全形斜線、# 分機都保留');
+  ok(mp.unknown.length === 1 && mp.unknown[0].h === '自訂欄', 'CSV 標題：不認得的欄位會列出來讓使用者選');
+  ok(sb.m(['中文公司/機構', '英文縮稱', '中文姓名', 'Line', '建檔日期\nyyyymmdd']).unknown.length === 0, 'CSV 標題：系統原本的標題仍然認得');
+  ok(sb.m(['ＥＭＡＩＬ', ' 手 機 ']).idx.filter(x => x >= 0).length === 2, 'CSV 標題：全形、大小寫、空白不影響');
+}
+
 // ---- 停用 ----
 await call(ADMIN, 'users/' + encodeURIComponent(VW), 'PUT', { status: 'disabled' });
 ok((await call(VW, 'cards')).status === 403, '停用後無法讀取');

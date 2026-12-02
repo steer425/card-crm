@@ -28,6 +28,46 @@ const ROLE_FIELDS = [
 const CSV_HEAD_TAGS = '標籤';
 const CSV_HEAD = ['名片編號','分類','中文公司/機構','英文縮稱','中文姓名','英文名','職稱','部門','公司電話','手機','Line','Email','地址','應用','合作項目','決策\n主管','專業\n人員','業務\n窗口','行政\n窗口','財務\n窗口','認識來源','建檔日期\nyyyymmdd','備註',CSV_HEAD_TAGS];
 const CSV_KEYS = ['id','cat','company','abbr','name','ename','title','dept','tel','mobile','line','email','addr','app','coop','r_dm','r_pro','r_sales','r_admin','r_fin','source','created','note','tags'];
+// 欄位標題的其他寫法（v1.15.0）：使用者自己整理的 Excel 常用不同的標題，例如「公司名稱/機構」「姓名」「LINE ID」「公司地址」。
+// 比對前先統一：全形半形、大小寫、空白、換行、斜線與標點都不計。新增常見寫法時加在這裡（rules.md §6-7）。
+const CSV_ALIASES = {
+  id:['名片編號','編號','卡號','名片號碼','id','no'], cat:['分類','類別','類型'],
+  company:['中文公司/機構','公司名稱/機構','公司名稱','公司/機構','中文公司','中文公司名稱','公司','機構','單位','服務單位','company'],
+  abbr:['英文縮稱','公司英文簡稱','英文簡稱','公司英文名稱','英文公司名稱','公司英文','公司簡稱','簡稱'],
+  name:['中文姓名','姓名','名字','中文名','name'], ename:['英文名','英文姓名','英文名字','englishname'],
+  title:['職稱','職位','職務','title'], dept:['部門','單位部門','department'],
+  tel:['公司電話','電話','市話','辦公室電話','tel','phone'], mobile:['手機','行動電話','手機號碼','mobile','cell'],
+  line:['Line','LINE ID','Line帳號','LINEID'], email:['Email','E-mail','電子郵件','電子信箱','信箱','mail'],
+  addr:['地址','公司地址','通訊地址','address'], app:['應用'], coop:['合作項目'],
+  r_dm:['決策主管'], r_pro:['專業人員'], r_sales:['業務窗口'], r_admin:['行政窗口'], r_fin:['財務窗口'],
+  source:['認識來源','來源'], created:['建檔日期yyyymmdd','建檔日期','建立日期'], note:['備註','說明'], tags:['標籤'],
+};
+const csvHeadNorm=h=>String(h??'').normalize('NFKC').toLowerCase().replace(/[\s/／\\_\-.,，、:：()（）\[\]【】]/g,'');
+const CSV_ALIAS_MAP=new Map(); CSV_KEYS.forEach((k,i)=>[CSV_HEAD[i],...(CSV_ALIASES[k]||[])].forEach(h=>{ const n=csvHeadNorm(h); if(!CSV_ALIAS_MAP.has(n)) CSV_ALIAS_MAP.set(n,k); }));
+// 依標題列找出每個系統欄位在第幾欄。回傳 {idx:每個 CSV_KEYS 的欄位位置（-1＝沒有）, unknown:[{i,h}] 不認得的標題, keyOf:(第 i 欄→系統欄位)}
+function csvHeaderMap(head){
+  const idx=CSV_KEYS.map(()=>-1), unknown=[], keyOf=[];
+  head.forEach((h,i)=>{ const n=csvHeadNorm(h); if(!n) return; const k=CSV_ALIAS_MAP.get(n);
+    if(k&&idx[CSV_KEYS.indexOf(k)]<0){ idx[CSV_KEYS.indexOf(k)]=i; keyOf[i]=k; } else unknown.push({i,h:String(h).trim()}); });
+  return {idx,unknown,keyOf};
+}
+// 有不認得的標題時，讓使用者選要對應到哪個欄位（或忽略）；回傳更新後的 idx，取消回傳 null
+function csvMapDialog(map,sample){
+  return new Promise(res=>{
+    const opts=k=>'<option value="">（忽略這一欄）</option>'+CSV_KEYS.map((x,i)=>`<option value="${x}" ${x===k?'selected':''} ${map.idx[i]>=0&&x!==k?'disabled':''}>${esc(CSV_HEAD[i].replace(/\n/g,''))}</option>`).join('');
+    const m=openModal(`<h2>有些欄位標題系統不認得</h2><div class="body">
+      <p>下面這些欄位的標題和系統的欄位名稱不同，請選擇要對應到哪個欄位；選「忽略」的資料不會匯入。</p>
+      <div class="tbl-wrap"><table><thead><tr><th class="nosort">檔案裡的標題</th><th class="nosort">第一筆資料</th><th class="nosort">對應到</th></tr></thead><tbody>
+      ${map.unknown.map(u=>`<tr><td><b>${esc(u.h)}</b></td><td class="muted">${esc(String(sample&&sample[u.i]||'').slice(0,40))}</td><td><select data-col="${u.i}">${opts('')}</select></td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="muted">已自動對應：${map.idx.map((c,i)=>c>=0?esc(CSV_HEAD[i].replace(/\n/g,'')):'').filter(Boolean).join('、')||'（無）'}</p></div>
+      <div class="foot"><button class="btn" data-n>取消</button><button class="btn pri" data-y>確定</button></div>`);
+    m.querySelector('[data-n]').onclick=()=>{ m.remove(); res(null); };
+    m.querySelector('[data-y]').onclick=()=>{ const idx=[...map.idx];
+      for(const s of m.querySelectorAll('select[data-col]')) if(s.value){ const j=CSV_KEYS.indexOf(s.value); if(idx[j]>=0&&idx[j]!==+s.dataset.col){ alertBox(`「${CSV_HEAD[j].replace(/\n/g,'')}」選了兩次，請改一個`); return; } idx[j]=+s.dataset.col; }
+      m.remove(); res(idx); };
+  });
+}
 // 客戶名片清單的欄位：與名片資料欄位一致（同「名片資料管理」），另有名片縮圖、標籤、角色、最後修改。
 // hide:1＝預設不顯示，使用者可在清單的「欄位」勾選顯示（每台電腦各自保存）
 const LIST_COLS = [
@@ -801,11 +841,10 @@ function parseCsv(text){
   if(cell!==''||row.length){row.push(cell);rows.push(row)}
   return rows;
 }
-function cardsFromCsv(text){
+function cardsFromCsv(text,idxOverride){
   const rows=parseCsv(text.replace(/^﻿/,''));
   if(rows.length<2) throw new Error('CSV 沒有資料');
-  const head=rows[0].map(h=>h.replace(/\s/g,''));
-  const idx=CSV_HEAD.map(h=>head.indexOf(h.replace(/\s/g,'')));
+  const idx=idxOverride||csvHeaderMap(rows[0]).idx;
   if(idx[0]<0) throw new Error('找不到「名片編號」欄位，請確認 CSV 格式。');
   // 舊格式 CSV 沒有「標籤」欄時不帶 tags，伺服器會保留原本的標籤
   return rows.slice(1).map(r=>{const d={}; CSV_KEYS.forEach((k,i)=>{ if(idx[i]>=0) d[k]=(r[idx[i]]||'').trim(); else if(k!=='tags') d[k]=''; }); d.id=d.id.replace(/^="?|"$/g,''); return d;})
@@ -815,13 +854,18 @@ $('#fileImport').onchange=e=>{
   const f=e.target.files[0]; if(!f) return;
   if(!uploadOk([f],['import'])){ e.target.value=''; return; }
   const rd=new FileReader();
-  rd.onload=()=>{
+  rd.onload=async()=>{
     e.target.value='';
     let list;
     try{
       const txt=String(rd.result);
       if(/\.json$/i.test(f.name)||/^\s*[\[{]/.test(txt)){ const d=JSON.parse(txt); list=Array.isArray(d)?d:d.cards; if(!Array.isArray(list)) throw new Error('JSON 裡找不到 cards'); }
-      else list=cardsFromCsv(txt);
+      else {
+        // 標題有不認得的欄位時先請使用者對應，避免資料默默不見
+        const rows=parseCsv(txt.replace(/^﻿/,'')), map=rows.length?csvHeaderMap(rows[0]):null;
+        let idx=null; if(map&&map.unknown.length){ idx=await csvMapDialog(map,rows[1]); if(!idx) return; }
+        list=cardsFromCsv(txt,idx);
+      }
     }catch(x){ alertBox('無法讀取檔案：'+x.message); return; }
     if(list.length>UPLOAD_RULES.import.maxRows){ alertBox(`無法匯入：\n檔案有 ${list.length} 筆名片，一次最多匯入 ${UPLOAD_RULES.import.maxRows} 筆，請分成幾個檔案分次匯入。`); return; }
     list=stripMeta(list);
