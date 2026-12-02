@@ -1,0 +1,114 @@
+'use strict';
+/* 名片展示（正面／背面原圖、三張個人照片）與共用的圖片工具。依賴 app.js 的全域函式。 */
+
+const imgUrl=id=>'/api/images/'+encodeURIComponent(id);
+const SIDES=[{k:'img_front',label:'正面'},{k:'img_back',label:'背面'}];
+const PHOTOS=['photo1','photo2','photo3'];
+const CARD_IMG=[1400,0.78];  // 名片圖：長邊 1400 像素、JPEG 品質 0.78（約 150~300KB，兼顧辨識與空間）
+
+/* ---------- 圖片壓縮與上傳 ---------- */
+function loadImageFile(file){
+  return new Promise((ok,no)=>{ const img=new Image(); img.onload=()=>{ URL.revokeObjectURL(img.src); ok(img); };
+    img.onerror=()=>{ URL.revokeObjectURL(img.src); no(new Error('無法讀取這張圖片（'+(file.name||'')+'）')); }; img.src=URL.createObjectURL(file); });
+}
+// 縮到長邊 maxSide 像素、轉成 JPEG；超過 1.4MB 會自動降低畫質再試
+async function compressImage(src,maxSide=1600,quality=0.82){
+  if(src instanceof Blob) src=await loadImageFile(src);
+  const w0=src.naturalWidth||src.videoWidth||src.width, h0=src.naturalHeight||src.videoHeight||src.height;
+  if(!w0||!h0) throw new Error('圖片尺寸不正確');
+  let side=maxSide, q=quality;
+  for(let tries=0;tries<8;tries++){
+    const sc=Math.min(1,side/Math.max(w0,h0)), cv=document.createElement('canvas');
+    cv.width=Math.round(w0*sc); cv.height=Math.round(h0*sc);
+    const g=cv.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,cv.width,cv.height); g.drawImage(src,0,0,cv.width,cv.height);
+    const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',q));
+    if(blob && blob.size<=1400000) return blob;
+    if(q>0.55) q-=0.12; else side=Math.round(side*0.75);
+  }
+  throw new Error('圖片無法壓縮到 1.4MB 以下');
+}
+async function uploadImage(blob){ const r=await api('images',{method:'POST',raw:blob}); return r.id; }
+function pickFile(multiple){
+  return new Promise(ok=>{ const i=document.createElement('input'); i.type='file'; i.accept='image/*'; i.multiple=!!multiple;
+    i.onchange=()=>ok([...i.files]); i.click(); });
+}
+function lightbox(id,title){
+  const m=openModal(`<h2>${esc(title||'圖片')}</h2><div class="body" style="text-align:center"><img class="lb-img" src="${imgUrl(id)}" alt=""></div>
+    <div class="foot"><a class="btn" href="${imgUrl(id)}" target="_blank" rel="noopener">在新分頁開啟</a><button class="btn pri" data-x>關閉</button></div>`);
+  m.querySelector('.modal').classList.add('wide');
+  m.querySelector('[data-x]').onclick=()=>m.remove();
+}
+
+/* ---------- 名片展示 ---------- */
+function viewCard(id){
+  if(!cards.find(x=>x.id===id)) return;
+  let side=0, ph=0;
+  const m=openModal('<div class="sc-wrap"></div>');
+  m.querySelector('.modal').classList.add('wide');
+  const box=m.querySelector('.sc-wrap');
+  const card=()=>cards.find(x=>x.id===id);
+  const firstPhoto=c=>{ const i=PHOTOS.findIndex(k=>c[k]); return i<0?0:i; };
+  ph=firstPhoto(card());
+  if(!card().img_front && card().img_back) side=1;
+
+  function render(){
+    const c=card(); if(!c){ m.remove(); return; }
+    const s=SIDES[side], sid=c[s.k], pid=c[PHOTOS[ph]];
+    const nPhotos=PHOTOS.filter(k=>c[k]).length;
+    box.innerHTML=`<h2>${esc(c.name||c.ename||'(未填姓名)')} <span class="muted" style="font-weight:400">${esc(c.title||'')}</span><br><small>${esc(c.company||'')}</small></h2>
+    <div class="body">
+      <div class="sc-media">
+        <div class="sc-card">
+          <div class="sc-tabs">${SIDES.map((x,i)=>`<button class="btn sm ${i===side?'pri':''}" data-side="${i}">${x.label}${c[x.k]?'':'（無）'}</button>`).join('')}</div>
+          <div class="sc-stage card-stage">
+            <button class="arrow l" data-flip title="翻面">‹</button>
+            ${sid?`<img src="${imgUrl(sid)}" alt="名片${s.label}" data-zoom="${esc(sid)}" data-zt="名片${s.label}">`:`<div class="empty">尚無名片${s.label}圖片</div>`}
+            <button class="arrow r" data-flip title="翻面">›</button>
+          </div>
+          ${canEdit()?`<div class="sc-act"><button class="btn sm" data-up="${s.k}">${sid?'更換':'上傳'}${s.label}</button>${sid?` <button class="btn sm danger" data-rm="${s.k}">移除</button>`:''}</div>`:''}
+        </div>
+        <div class="sc-photo">
+          <div class="sc-tabs"><b>個人照片</b> <span class="muted">${ph+1} / 3${nPhotos?'':'（尚無照片）'}</span></div>
+          <div class="sc-stage photo-stage">
+            <button class="arrow l" data-ph="-1" title="上一張">‹</button>
+            ${pid?`<img src="${imgUrl(pid)}" alt="個人照片 ${ph+1}" data-zoom="${esc(pid)}" data-zt="個人照片 ${ph+1}">`:`<div class="empty">照片 ${ph+1}<br>（尚未上傳）</div>`}
+            <button class="arrow r" data-ph="1" title="下一張">›</button>
+          </div>
+          <div class="dots">${PHOTOS.map((k,i)=>`<span class="dot ${i===ph?'on':''} ${c[k]?'has':''}" data-go="${i}"></span>`).join('')}</div>
+          ${canEdit()?`<div class="sc-act"><button class="btn sm" data-up="${PHOTOS[ph]}">${pid?'更換':'上傳'}照片 ${ph+1}</button>${pid?` <button class="btn sm danger" data-rm="${PHOTOS[ph]}">移除</button>`:''}</div>`:''}
+        </div>
+      </div>
+      <div class="detail"><dl>
+        ${FIELDS.map(f=>`<dt>${f.label}</dt><dd style="white-space:pre-wrap">${f.k==='email'&&c.email?c.email.split(/[;；,，\s]+/).filter(Boolean).map(e=>`<a href="mailto:${esc(e)}">${esc(e)}</a>`).join('；'):esc(c[f.k])||'<span class="muted">—</span>'}</dd>`).join('')}
+        <dt>角色</dt><dd>${rolesHtml(c)||'<span class="muted">—</span>'}</dd>
+        <dt>最後修改</dt><dd class="muted">${esc(c._by||'')}　${esc(fmtTime(c._v))}</dd>
+      </dl></div>
+    </div>
+    <div class="foot"><span class="muted" style="margin-right:auto">鍵盤 ← → 可瀏覽個人照片</span>${canEdit()?'<button class="btn" data-e>編輯資料</button>':''}<button class="btn pri" data-x>關閉</button></div>`;
+  }
+  async function setSlot(slot,file){
+    const c=card(); let image='';
+    if(file){ const blob=await compressImage(file,...(PHOTOS.includes(slot)?[1000,0.8]:CARD_IMG)); image=await uploadImage(blob); }
+    try{ const r=await api('cards/'+encodeURIComponent(c.id)+'/images',{method:'PUT',body:{slot,image}}); applyLocal(r.card); render(); toast(image?'已上傳':'已移除'); }
+    catch(e){ if(e.status===409||e.status===404) await loadCards(false); throw e; }
+  }
+  box.addEventListener('click',e=>{
+    const t=e.target.closest('[data-side],[data-flip],[data-ph],[data-go],[data-zoom],[data-up],[data-rm],[data-e],[data-x]'); if(!t) return;
+    if(t.dataset.side!==undefined){ side=+t.dataset.side; render(); }
+    else if(t.dataset.flip!==undefined){ side=1-side; render(); }
+    else if(t.dataset.ph){ ph=(ph+ +t.dataset.ph+3)%3; render(); }
+    else if(t.dataset.go!==undefined){ ph=+t.dataset.go; render(); }
+    else if(t.dataset.zoom) lightbox(t.dataset.zoom,t.dataset.zt);
+    else if(t.dataset.up) pickFile(false).then(f=>{ if(f[0]) busy(t,()=>setSlot(t.dataset.up,f[0])); });
+    else if(t.dataset.rm){ const slot=t.dataset.rm; confirmBox('確定移除這張圖片？',()=>busy(null,()=>setSlot(slot,null)),'確定移除'); }
+    else if(t.dataset.e!==undefined){ m.remove(); editCard(id); }
+    else if(t.dataset.x!==undefined) m.remove();
+  });
+  const onKey=e=>{
+    if(!document.body.contains(m)){ document.removeEventListener('keydown',onKey); return; }
+    if($('#modalRoot').lastElementChild!==m || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+    if(e.key==='ArrowLeft'){ ph=(ph+2)%3; render(); } else if(e.key==='ArrowRight'){ ph=(ph+1)%3; render(); } else if(e.key==='Escape') m.remove();
+  };
+  document.addEventListener('keydown',onKey);
+  render();
+}

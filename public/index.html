@@ -35,10 +35,12 @@
 <!-- 主畫面 -->
 <section id="appView" class="hidden">
   <header>
-    <div class="brand">名片 CRM</div>
+    <div class="brand">名片 CRM <button type="button" class="ver" id="verBtn" title="查看版本更新內容"></button></div>
     <nav>
       <button data-tab="cards" class="active">客戶名片</button>
       <button data-tab="add" id="navAdd">新增客戶</button>
+      <button data-tab="scan" id="navScan">掃描暫存</button>
+      <button data-tab="review" id="navReview">暫存修改</button>
       <button data-tab="users" id="navUsers">帳號管理 <span class="badge hidden" id="pendingBadge"></span></button>
       <button data-tab="data" id="navData">資料與備份</button>
       <button data-tab="audit" id="navAudit">操作紀錄</button>
@@ -50,19 +52,40 @@
   <main>
     <!-- 客戶名片 -->
     <div id="tab-cards">
-      <div class="toolbar">
-        <input type="search" id="q" placeholder="搜尋公司、姓名、電話、Email…">
-        <select id="fCat"><option value="">全部分類</option></select>
-        <select id="fRole">
-          <option value="">全部角色</option>
-          <option value="r_dm">決策主管</option><option value="r_pro">專業人員</option>
-          <option value="r_sales">業務窗口</option><option value="r_admin">行政窗口</option><option value="r_fin">財務窗口</option>
-        </select>
-        <span class="stat" id="stat"></span>
-        <span class="spacer"></span>
-        <button class="btn" id="btnExpCsv2">匯出 CSV</button>
-        <button class="btn pri" id="btnAdd">＋ 新增名片</button>
-      </div>
+      <form class="panel pad search-panel" id="searchForm" autocomplete="off">
+        <div class="sgrid">
+          <div><label for="sf_id">名片編號</label><input type="search" id="sf_id" data-f="id"></div>
+          <div><label for="fCat">分類</label><select id="fCat"><option value="">全部分類</option></select></div>
+          <div><label for="sf_company">公司／機構</label><input type="search" id="sf_company" data-f="company" placeholder="中文名稱或英文縮稱"></div>
+          <div><label for="sf_name">姓名</label><input type="search" id="sf_name" data-f="name" placeholder="中文或英文名"></div>
+          <div><label for="sf_title">職稱</label><input type="search" id="sf_title" data-f="title"></div>
+          <div><label for="sf_dept">部門</label><input type="search" id="sf_dept" data-f="dept"></div>
+          <div><label for="sf_phone">電話／手機</label><input type="search" id="sf_phone" data-f="phone" placeholder="輸入任一段號碼"></div>
+          <div><label for="sf_email">Email</label><input type="search" id="sf_email" data-f="email"></div>
+          <div class="more"><label for="sf_line">Line</label><input type="search" id="sf_line" data-f="line"></div>
+          <div class="more"><label for="sf_addr">地址</label><input type="search" id="sf_addr" data-f="addr"></div>
+          <div class="more"><label for="sf_app">應用</label><input type="search" id="sf_app" data-f="app"></div>
+          <div class="more"><label for="sf_coop">合作項目</label><input type="search" id="sf_coop" data-f="coop"></div>
+          <div class="more"><label for="sf_source">認識來源</label><input type="search" id="sf_source" data-f="source"></div>
+          <div class="more"><label for="sf_note">備註</label><input type="search" id="sf_note" data-f="note"></div>
+          <div class="more"><label for="fRole">角色</label><select id="fRole">
+            <option value="">全部角色</option>
+            <option value="r_dm">決策主管</option><option value="r_pro">專業人員</option>
+            <option value="r_sales">業務窗口</option><option value="r_admin">行政窗口</option><option value="r_fin">財務窗口</option>
+          </select></div>
+          <div class="more"><label for="fImg">名片圖片</label><select id="fImg"><option value="">不限</option><option value="1">有名片圖片</option><option value="0">尚無名片圖片</option></select></div>
+          <div class="more span2"><label for="sf_from">建檔日期</label><div class="range"><input type="date" id="sf_from" data-f="from"><span>～</span><input type="date" id="sf_to" data-f="to"></div></div>
+        </div>
+        <div class="toolbar" style="margin:10px 0 0">
+          <button type="button" class="btn sm" id="btnMoreCond">更多條件 ▾</button>
+          <button type="reset" class="btn sm" id="btnClearCond">清除條件</button>
+          <span class="stat" id="stat"></span>
+          <span class="spacer"></span>
+          <button type="button" class="btn" id="btnExpCsv2">匯出 CSV</button>
+          <button type="button" class="btn pri" id="btnAdd">＋ 新增名片</button>
+        </div>
+      </form>
+      <p class="muted hint-sort">點欄位標題可排序（再點一次反向）；點任一筆資料可開啟名片展示。</p>
       <div class="panel">
         <div class="tbl-wrap"><table>
           <thead><tr id="thead"></tr></thead>
@@ -110,6 +133,57 @@
       </div>
     </div>
 
+    <!-- 掃描暫存 -->
+    <div id="tab-scan" class="hidden">
+      <div class="panel pad">
+        <div class="toolbar">
+          <label for="scanBatchSel" class="stat">批號</label>
+          <select id="scanBatchSel" style="width:auto;min-width:220px"></select>
+          <button class="btn pri" id="btnNewBatch">＋ 開始新批次</button>
+          <label class="chk"><input type="checkbox" id="scanHasBack" checked> 名片有背面（每張拍正、反兩面）</label>
+          <span class="spacer"></span>
+          <button class="btn" id="btnGoReview">到「暫存修改」檢查本批 →</button>
+        </div>
+        <div id="scanNoBatch" class="notice">請先按「開始新批次」，系統會給這一批名片一個批號（例如 20261202-01），之後可依批號逐筆檢查與存檔。</div>
+        <div id="scanWork" class="hidden">
+          <div class="scan-prompt" id="scanPrompt"></div>
+          <div class="toolbar">
+            <button class="btn pri" id="scCam">開啟相機</button>
+            <button class="btn hidden" id="scShot">拍照</button>
+            <button class="btn hidden" id="scCamOff">關閉相機</button>
+            <label class="btn" for="scFile" style="margin:0">選擇圖片檔</label>
+            <input type="file" id="scFile" accept="image/*" class="hidden">
+            <button class="btn hidden" id="scNoBack">這張沒有背面，下一張 →</button>
+            <button class="btn hidden" id="scRedoFront">重拍正面</button>
+            <span class="spacer"></span>
+            <label class="btn" for="scMulti" style="margin:0" title="一次選取多個掃描檔，依檔名排序後自動配對正反面">一次匯入多個檔案</label>
+            <input type="file" id="scMulti" accept="image/*" multiple class="hidden">
+          </div>
+          <video id="scVideo" class="hidden" playsinline muted></video>
+          <div id="scUpProg" class="progress hidden"><div></div><span></span></div>
+          <div class="scan-cur" id="scanCur"></div>
+          <h3 class="h">本批已完成 <span class="stat" id="scanCount"></span></h3>
+          <p class="muted" style="margin-top:0">圖片上傳後會在背景自動辨識文字（第一次需下載約 20MB 中文字庫），可以繼續掃下一張，不用等。</p>
+          <div class="thumbs" id="scanThumbs"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 暫存修改 -->
+    <div id="tab-review" class="hidden">
+      <div class="review-grid">
+        <div class="panel pad review-side">
+          <label for="rvBatchSel" class="stat">批號</label>
+          <select id="rvBatchSel"></select>
+          <div class="stat" id="rvBatchInfo" style="margin:6px 0"></div>
+          <div class="toolbar" style="margin:0 0 8px"><button class="btn sm" id="rvOcrAll">辨識本批未辨識的名片</button></div>
+          <div id="rvOcrProg" class="progress hidden"><div></div><span></span></div>
+          <div class="rv-list" id="rvList"></div>
+        </div>
+        <div class="panel pad" id="rvEditor"><p class="muted">請從左邊選擇批號與名片。</p></div>
+      </div>
+    </div>
+
     <!-- 帳號管理 -->
     <div id="tab-users" class="hidden">
       <div class="toolbar"><span class="stat">新使用者用自己的 Email 登入後會送出申請，核准後才看得到名片。角色：管理員＝全部權限；編輯者＝可新增/修改/刪除名片；檢視者＝只能查看。</span>
@@ -128,6 +202,7 @@
         <button class="btn" id="btnExpJson">下載名片 JSON</button>
         <h3 class="h">備份</h3>
         <div class="toolbar"><button class="btn pri" id="btnBackupNow">立即備份</button><span class="stat" id="backupStat"></span></div>
+        <p class="muted">備份只包含名片文字資料；名片圖片與個人照片另外存放，還原備份不會影響圖片。<span id="imgStat"></span></p>
         <div class="tbl-wrap"><table>
           <thead><tr><th class="nosort">時間</th><th class="nosort">類型</th><th class="nosort">筆數</th><th class="nosort hide-m">建立者</th><th class="nosort">操作</th></tr></thead>
           <tbody id="backupBody"></tbody></table></div>
@@ -150,7 +225,10 @@
 <div id="modalRoot"></div>
 <div id="toast"></div>
 
+<script src="version.js"></script>
 <script src="scan-guess.js"></script>
 <script src="app.js"></script>
+<script src="showcase.js"></script>
+<script src="scan.js"></script>
 </body>
 </html>

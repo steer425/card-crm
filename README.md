@@ -1,12 +1,13 @@
 # card-crm
 
-FutureMed Custom Relationship Management：名片客戶管理雲端版。
+FutureMed Custom Relationship Management：名片客戶管理雲端版。目前版本：v1.1.0（畫面左上角，點版本號可看更新紀錄）。
 
 - 前端：`public/`（純 HTML + JS，無建置步驟）
 - 後端：Cloudflare Workers（`src/worker.js`：`/api/*` → `lib/api.js`，其餘由 `public/` 靜態資源提供），設定在 `wrangler.jsonc`
 - 資料庫：Cloudflare D1（SQLite），資料表第一次被呼叫時自動建立
 - 登入：Cloudflare Access（Email 驗證碼或 Google），後端驗證 Access JWT 簽章
-- 名片掃描：瀏覽器內 Tesseract.js（繁中＋英文），圖片不上傳
+- 名片圖片：另一個 D1 資料庫 `card-crm-images`（綁定 `IMG`，部署時自動建立）；瀏覽器先壓縮成 JPEG（名片長邊 1400px、照片 1000px）再上傳
+- 文字辨識：瀏覽器內 Tesseract.js（繁中＋英文），不經過第三方辨識服務
 
 全部使用 Cloudflare 免費額度，不需付費。
 
@@ -18,6 +19,9 @@ FutureMed Custom Relationship Management：名片客戶管理雲端版。
 | 多人同步 | 所有人讀寫同一份 D1 資料；畫面每 60 秒及切回分頁時增量同步；兩人同時修改同一張名片時，後存的人會收到提示而不會覆蓋 |
 | 每日備份 | 每天第一次有人使用時自動備份，保留 30 天；匯入與還原前也自動備份；管理員可下載 JSON／CSV 或一鍵還原 |
 | 新增客戶 | 開啟相機或上傳名片照片 → 辨識文字 → 自動猜測欄位 → 可逐行改選欄位 → 重複名片提示 → 儲存 |
+| 掃描暫存 | 開始新批次取得批號（`yyyymmdd-NN`）→ 逐張拍／選正面、背面，每張完成即提示下一張；也可一次選多個檔案（依檔名排序、兩兩配對正反面）；上傳後背景辨識 |
+| 暫存修改 | 依批號逐筆看原圖、改選辨識行、修正欄位；切換時自動暫存；「存檔為客戶名片」後正反面圖片一併帶入 |
+| 客戶名片 | 各欄位分開查詢；欄位標題排序；點一筆開啟名片展示：正面／背面原圖、三張個人照片（左右箭頭或鍵盤 ← → 瀏覽） |
 | 操作紀錄 | 新增、修改、刪除、匯入、審核、備份、還原全部留紀錄 |
 
 ## Cloudflare 設定（一次性）
@@ -25,6 +29,7 @@ FutureMed Custom Relationship Management：名片客戶管理雲端版。
 | 設定位置 | 名稱 | 值 |
 | --- | --- | --- |
 | `wrangler.jsonc` | D1 資料庫 | 綁定名稱 `DB`、資料庫名稱 `card-crm`（部署時自動建立或沿用同名資料庫） |
+| `wrangler.jsonc` | D1 圖片資料庫 | 綁定名稱 `IMG`、資料庫名稱 `card-crm-images`（同上，自動建立）。免費方案每個資料庫上限 500MB，約可放 1,000～1,500 張名片的正反面 |
 | Worker → 設定 → 變數和祕密 | `ADMIN_EMAILS` | 初始管理員 Email（多個用逗號分隔） |
 | 同上 | `ACCESS_TEAM_DOMAIN` | `https://<團隊名稱>.cloudflareaccess.com` |
 | 同上 | `ACCESS_AUD` | Access 應用程式的 Application Audience (AUD) Tag |
@@ -44,5 +49,11 @@ npm test             # 另開一個終端機執行；SEED=名片.json npm test �
 ```
 
 本機開啟網頁前，在瀏覽器主控台執行 `localStorage.setItem('crm_dev_email','admin@example.com')` 模擬登入。
+
+備份只含名片文字；圖片不進備份，但仍被備份引用的圖片不會被刪除，還原後圖片仍在。
+
+## 版本規則
+
+每次更新上線：`public/version.js` 的 `APP_VERSION` 加一（主.次.修：大改版／新功能／修正），並在 `CHANGELOG` 最上面加一筆；README 開頭的版本號一併更新。
 
 客戶資料不要提交到這個 repo。初始資料請由管理員在「資料與備份」頁匯入。
