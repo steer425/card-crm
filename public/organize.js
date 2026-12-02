@@ -2,11 +2,13 @@
 /* 智慧分類與快速檢索：標籤、跨欄位模糊搜尋、同公司自動歸戶與「公司查詢」。依賴 app.js、showcase.js 的全域函式。 */
 
 /* ============ 標籤 ============ */
+let tagDefs=[];   // 伺服器上的標籤定義（含還沒用在名片上的標籤與說明）
 const tagsOf=c=>c&&c.tags?String(c.tags).split(', ').filter(Boolean):[];
 function splitTags(v){ const seen=new Set(), out=[];
   for(let t of String(v||'').split(/[,，;；、\n]+/)){ t=t.replace(/\s+/g,' ').trim().slice(0,30); if(t&&!seen.has(t.toLowerCase())){ seen.add(t.toLowerCase()); out.push(t); } }
   return out; }
-function allTags(){ const m=new Map(); cards.forEach(c=>tagsOf(c).forEach(t=>{ const k=t.toLowerCase(), o=m.get(k); if(o) o.n++; else m.set(k,{t,n:1}); }));
+function allTags(onlyCards){ const m=new Map(); cards.forEach(c=>tagsOf(c).forEach(t=>{ const k=t.toLowerCase(), o=m.get(k); if(o) o.n++; else m.set(k,{t,n:1}); }));
+  if(!onlyCards) tagDefs.forEach(d=>{ const k=d.name.toLowerCase(); if(!m.has(k)) m.set(k,{t:d.name,n:0}); });
   return [...m.values()].sort((a,b)=>b.n-a.n||a.t.localeCompare(b.t,'zh-Hant')); }
 const tagChip=(t,x)=>`<span class="chip" data-tag="${esc(t)}">${esc(t)}${x?`<button type="button" class="chip-x" data-untag="${esc(t)}" title="移除">×</button>`:''}</span>`;
 const tagsHtml=c=>tagsOf(c).map(t=>`<span class="chip sm">${esc(t)}</span>`).join('');
@@ -246,25 +248,60 @@ $('#btnBulkTag').onclick=()=>{
   });
 };
 $('#btnTagMgr').onclick=tagManager;
-function tagManager(){
-  const m=openModal(`<h2>標籤管理</h2><div class="body"><p class="muted" style="margin-top:0">點標籤名稱可查詢有這個標籤的名片。${canEdit()?'改名時若改成已有的標籤，會自動合併。':''}</p><div id="tmList"></div></div>
-    <div class="foot"><button class="btn pri" data-x>關閉</button></div>`);
-  m.querySelector('[data-x]').onclick=()=>m.remove();
-  const lv=ListView(m.querySelector('#tmList'),{id:'tags',title:'標籤清單',sort:{k:'n',dir:-1},pageSize:20,empty:'目前還沒有標籤。可在名片的「編輯」或「公司查詢」裡加標籤。',cols:[
-    {k:'t',label:'標籤',html:x=>`<a href="#" data-q="${esc(x.t)}">${esc(x.t)}</a>`},{k:'n',label:'名片數',nw:1,val:x=>x.n+' 張',sort:x=>String(x.n).padStart(6,'0')}],
-    actions:canEdit()?x=>`<button class="btn sm" data-ren="${esc(x.t)}">改名</button> <button class="btn sm danger" data-del="${esc(x.t)}">刪除</button>`:null});
-  const draw=()=>lv.set(allTags());
-  draw();
-  m.querySelector('#tmList').addEventListener('click',e=>{
-    const q=e.target.closest('[data-q]'); if(q){ e.preventDefault(); m.remove(); $('#searchForm').reset(); setTimeout(()=>{ sfTags.set([q.dataset.q]); switchTab('cards'); renderCards(true); },0); return; }
-    const ren=e.target.closest('[data-ren]'), del=e.target.closest('[data-del]');
-    const run=(from,to)=>busy(null,async()=>{ const r=await api('cards/tags',{method:'POST',body:{rename:{from,to}}}); await loadCards(false); draw(); toast(to?`已改名，更新 ${r.changed} 張`:`已從 ${r.changed} 張名片移除`); });
-    if(ren){ const from=ren.dataset.ren; const mm=openModal(`<h2>標籤改名</h2><div class="body"><div class="field"><label>新名稱</label><input type="text" id="tmNew" maxlength="30" value="${esc(from)}"></div></div><div class="foot"><button class="btn" data-n>取消</button><button class="btn pri" data-y>改名</button></div>`,1);
-      mm.querySelector('[data-n]').onclick=()=>mm.remove();
-      mm.querySelector('[data-y]').onclick=()=>{ const to=mm.querySelector('#tmNew').value.trim(); if(!to||to===from){ mm.remove(); return; } mm.remove(); run(from,to); }; }
-    if(del){ const t=del.dataset.del; confirmBox(`確定從所有名片移除標籤「${t}」？`,()=>run(t,''),'移除標籤'); }
-  });
+/* ============ 標籤管理（分頁）：新增、查看、改名／合併、說明、刪除 ============ */
+async function loadTagDefs(){ try{ tagDefs=(await api('tags')).tags||[]; }catch(e){} return tagDefs; }
+function tagRows(){
+  const m=new Map(allTags(true).map(x=>[x.t.toLowerCase(),{t:x.t,n:x.n,note:'',by:'',at:0}]));
+  for(const d of tagDefs){ const k=d.name.toLowerCase(), o=m.get(k)||{t:d.name,n:0}; m.set(k,{...o,note:d.note||'',by:d.created_by||'',at:d.created_at||0}); }
+  return [...m.values()];
 }
+const tagLV=ListView($('#tagList'),{id:'tags',title:'標籤清單',sort:{k:'n',dir:-1},pageSize:50,
+  empty:()=>$('#tgFind').value?'沒有符合的標籤':'目前還沒有標籤，按「＋ 新增標籤」建立。',
+  cols:[{k:'t',label:'標籤',html:x=>`<a href="#" data-q="${esc(x.t)}" title="查看有這個標籤的名片"><span class="chip">${esc(x.t)}</span></a>`},
+    {k:'note',label:'說明'},
+    {k:'n',label:'名片數',nw:1,val:x=>x.n+' 張',sort:x=>String(x.n).padStart(6,'0')},
+    {k:'cos',label:'公司數',nw:1,m:1,val:x=>tagCompanyCount(x.t)+' 家',sort:x=>String(tagCompanyCount(x.t)).padStart(6,'0')},
+    {k:'at',label:'建立',m:1,nw:1,val:x=>x.at?fmtTime(x.at)+(x.by?' '+x.by:''):'',sort:x=>x.at||''}],
+  actions:x=>`<button class="btn sm" data-q="${esc(x.t)}">查看名片</button>${canEdit()?` <button class="btn sm" data-tedit="${esc(x.t)}">編輯</button> <button class="btn sm danger" data-tdel="${esc(x.t)}">刪除</button>`:''}`,
+  onRow:x=>tagEdit(x.t)});
+function tagCompanyCount(t){ const k=t.toLowerCase(); return companyGroups().filter(g=>g.cards.some(c=>tagsOf(c).some(x=>x.toLowerCase()===k))).length; }
+function renderTagPage(reset){ const f=fzNorm($('#tgFind').value); const rows=tagRows().filter(x=>!f||fzNorm(x.t+x.note).includes(f));
+  tagLV.set(rows,reset); $('#tgStat').textContent=`共 ${tagRows().length} 個標籤`; $('#btnTagNew').classList.toggle('hidden',!canEdit()); }
+TAB_HOOKS.tags={ async enter(){ renderTagPage(); await loadTagDefs(); renderTagPage(); } };
+$('#tgFind').addEventListener('input',()=>renderTagPage(true));
+function tagManager(){ switchTab('tags'); }
+function tagEdit(name){
+  const x=name?tagRows().find(r=>r.t===name):null, ro=!canEdit();
+  if(ro&&x){ $('#searchForm').reset(); setTimeout(()=>{ sfTags.set([x.t]); switchTab('cards'); renderCards(true); },0); return; }
+  const m=openModal(`<h2>${x?'編輯標籤':'新增標籤'}</h2><div class="body">
+    <div class="field"><label>標籤名稱</label><input type="text" id="tgName" maxlength="30" value="${esc(x?x.t:'')}" placeholder="例如：2026 電腦展"></div>
+    <div class="field"><label>說明（選填）</label><input type="text" id="tgNote" maxlength="200" value="${esc(x?x.note:'')}" placeholder="這個標籤的用途"></div>
+    ${x?`<p class="muted">目前有 ${x.n} 張名片使用這個標籤。改名會一起更新這些名片；改成已有的標籤名稱會<b>合併</b>成一個。</p>`:''}
+    <div class="err" id="tgErr"></div></div>
+    <div class="foot"><button class="btn" data-n>取消</button><button class="btn pri" data-y>${x?'儲存':'新增'}</button></div>`,1);
+  m.querySelector('[data-n]').onclick=()=>m.remove();
+  const go=async()=>{
+    const nm=splitTags(m.querySelector('#tgName').value), note=m.querySelector('#tgNote').value.trim(), err=m.querySelector('#tgErr');
+    if(nm.length!==1){ err.textContent=nm.length?'一次只能輸入一個標籤（不要用逗號、頓號）':'請輸入標籤名稱'; return; }
+    const to=nm[0];
+    if(!x){ await api('tags',{method:'POST',body:{name:to,note}}); m.remove(); await loadTagDefs(); renderTagPage(); toast(`已新增標籤「${to}」`); return; }
+    const other=to.toLowerCase()!==x.t.toLowerCase()&&tagRows().find(r=>r.t.toLowerCase()===to.toLowerCase());
+    const doIt=async()=>{ const r=await api('tags/'+encodeURIComponent(x.t),{method:'PUT',body:{name:to,note}}); m.remove(); await loadCards(false); await loadTagDefs(); renderTagPage();
+      toast(other?`已合併到「${other.t}」，更新 ${r.changed} 張名片`:to!==x.t?`已改名，更新 ${r.changed} 張名片`:'已儲存'); };
+    if(other){ confirmBox(`「${other.t}」已經存在（${other.n} 張名片）。\n確定把「${x.t}」合併到「${other.t}」？合併後只剩一個標籤。`,()=>busy(null,doIt),'合併'); return; }
+    await doIt();
+  };
+  m.querySelector('[data-y]').onclick=()=>busy(m.querySelector('[data-y]'),go);
+  m.querySelector('#tgNote').addEventListener('keydown',e=>{ if(e.key==='Enter') m.querySelector('[data-y]').click(); });
+}
+$('#btnTagNew').onclick=()=>tagEdit(null);
+$('#tagList').addEventListener('click',e=>{
+  const q=e.target.closest('[data-q]'); if(q){ e.preventDefault(); e.stopPropagation(); const t=q.dataset.q; $('#searchForm').reset(); setTimeout(()=>{ sfTags.set([t]); switchTab('cards'); renderCards(true); },0); return; }
+  const ed=e.target.closest('[data-tedit]'); if(ed){ tagEdit(ed.dataset.tedit); return; }
+  const del=e.target.closest('[data-tdel]'); if(del){ const t=del.dataset.tdel, x=tagRows().find(r=>r.t===t);
+    confirmBox(`確定刪除標籤「${t}」？${x&&x.n?`\n會從 ${x.n} 張名片上移除這個標籤（名片本身不會刪除）。`:''}`,()=>busy(null,async()=>{
+      const r=await api('tags/'+encodeURIComponent(t),{method:'DELETE'}); await loadCards(false); await loadTagDefs(); renderTagPage(); toast(r.changed?`已刪除，並從 ${r.changed} 張名片移除`:'已刪除'); }),'刪除標籤'); }
+});
 $('#btnCopyEmails').onclick=async()=>{
   const em=[...new Set(filtered().flatMap(c=>String(c.email||'').split(/[;；,，\s]+/).filter(x=>x.includes('@'))))];
   if(!em.length){ alertBox('目前查詢結果沒有 Email'); return; }

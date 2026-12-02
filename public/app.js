@@ -37,7 +37,7 @@ const STATUS_NAMES = {pending:'待審核', approved:'已核准', rejected:'已�
 const ACTION_NAMES = {card_create:'新增名片',card_update:'修改名片',card_delete:'刪除名片',card_import:'匯入名片',
   user_apply:'申請帳號',user_approve:'核准帳號',user_reject:'拒絕申請',user_disable:'停用帳號',user_reset:'改回待審',user_update:'修改帳號',
   user_delete:'刪除帳號',user_add:'加入帳號',user_bootstrap_admin:'初始管理員',backup_create:'手動備份',backup_download:'下載備份',backup_restore:'還原備份',db_wipe:'清空資料庫',ai_settings:'AI 設定',
-  card_image:'更換名片圖片/照片',card_tags:'批次標籤',tag_rename:'標籤改名/刪除',scan_batch_create:'建立掃描批號',scan_item_discard:'捨棄暫存名片',
+  card_image:'更換名片圖片/照片',card_tags:'批次標籤',tag_rename:'標籤改名/合併',tag_delete:'刪除標籤',tag_create:'新增標籤',tag_update:'修改標籤說明',card_merge:'合併名片',scan_batch_create:'建立掃描批號',scan_item_discard:'捨棄暫存名片',
   login:'登入',login_fail:'登入失敗',password_change:'設定/修改密碼',password_reset:'重設密碼',scan_batch_rename:'修改批號'};
 
 /* ---------- 工具 ---------- */
@@ -200,7 +200,7 @@ $('#applyForm').addEventListener('submit',e=>{
 async function enterApp(){
   show('#appView');
   $('#whoName').textContent=`${me.display||myEmail}（${ROLE_NAMES[me.role]}）`;
-  ['#navAdd','#navScan','#navReview','#btnBulkTag'].forEach(s=>$(s).classList.toggle('hidden',!canEdit()));
+  ['#navAdd','#navScan','#navReview','#navHistory','#btnBulkTag'].forEach(s=>$(s).classList.toggle('hidden',!canEdit()));
   initTagFilter();
   ['#navUsers','#navData','#navAudit'].forEach(s=>$(s).classList.toggle('hidden',!isAdmin()));
   $('#btnAdd').classList.toggle('hidden',!canEdit());
@@ -208,6 +208,7 @@ async function enterApp(){
   buildAddForm();
   switchTab(location.hash.slice(1)||'cards');
   await loadCards(true);
+  loadTagDefs();
   if(isAdmin()) refreshPending();
   setInterval(()=>{ if(document.visibilityState==='visible') syncNow(); },60000);
   document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') syncNow(); });
@@ -234,7 +235,7 @@ const syncNow=()=>{ loadCards(false); if(isAdmin()) refreshPending(); };
 function applyLocal(card){ const i=cards.findIndex(c=>c.id===card.id); if(i>=0) cards[i]=card; else cards.push(card); cardsRev++; buildCatFilter(); renderCards(); }
 
 /* ---------- 分頁籤 ---------- */
-const TABS=['cards','companies','tagco','add','scan','review','users','data','audit'];
+const TABS=['cards','companies','tagco','tags','add','scan','review','history','users','data','audit'];
 const TAB_HOOKS={};   // 其他檔案（scan.js）註冊：TAB_HOOKS.scan={enter(){},leave(){}}
 let curTab='';
 document.querySelectorAll('header nav button').forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
@@ -243,7 +244,7 @@ function switchTab(t){
   t=name;
   if(!TABS.includes(t)) t='cards';
   if(['users','data','audit'].includes(t)&&!isAdmin()) t='cards';
-  if(['add','scan','review'].includes(t)&&!canEdit()) t='cards';
+  if(['add','scan','review','history'].includes(t)&&!canEdit()) t='cards';
   if(curTab&&curTab!==t&&TAB_HOOKS[curTab]&&TAB_HOOKS[curTab].leave) TAB_HOOKS[curTab].leave();
   curTab=t;
   document.querySelectorAll('header nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));

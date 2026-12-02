@@ -76,9 +76,11 @@
       <button data-tab="cards" class="active">客戶名片</button>
       <button data-tab="companies" id="navCompanies">公司查詢</button>
       <button data-tab="tagco" id="navTagCo">標籤查公司</button>
+      <button data-tab="tags" id="navTags">標籤管理</button>
       <button data-tab="add" id="navAdd">新增客戶</button>
       <button data-tab="scan" id="navScan">掃描暫存</button>
       <button data-tab="review" id="navReview">暫存修改</button>
+      <button data-tab="history" id="navHistory">歷史資料</button>
       <button data-tab="users" id="navUsers">帳號管理 <span class="badge hidden" id="pendingBadge"></span></button>
       <button data-tab="data" id="navData">資料與備份</button>
       <button data-tab="audit" id="navAudit">操作紀錄</button>
@@ -162,6 +164,47 @@
       </div>
       <div class="panel" id="tcList"></div>
       <p class="muted" style="font-size:12px">點一家公司可到「公司查詢」看這家公司的所有窗口與名片。公司歸戶方式與「公司查詢」相同。</p>
+    </div>
+
+    <!-- 標籤管理 -->
+    <div id="tab-tags" class="hidden">
+      <div class="toolbar"><input type="search" id="tgFind" placeholder="搜尋標籤或說明"><span class="stat" id="tgStat"></span><span class="spacer"></span><button class="btn pri" id="btnTagNew">＋ 新增標籤</button></div>
+      <div class="panel" id="tagList"></div>
+      <p class="muted" style="font-size:12px">點標籤或「查看名片」會列出有這個標籤的名片。改名時改成已有的標籤會自動合併；刪除標籤只會從名片上移除標籤，名片本身不會刪除。</p>
+    </div>
+
+    <!-- 歷史資料：PDF 拆成單張名片影像 → 與 CSV／Excel 資料對照 → 檢查重複後存檔 -->
+    <div id="tab-history" class="hidden">
+      <div class="panel pad hs-step">
+        <h3 class="h">步驟 1　上傳名片影像（PDF）</h3>
+        <p class="muted">PDF 可以有多頁、每頁多張名片（例如掃描器一次掃 10 張）。系統會自動找出每張名片，切開、轉正後存成一個暫存批次。也可以直接選 JPG／PNG 圖片。</p>
+        <div class="hs-opts">
+          <input type="file" id="hsFile" accept=".pdf,application/pdf,image/jpeg,image/png" multiple>
+          <label>切割方式 <select id="hsMode"><option value="auto">自動找出名片</option><option value="grid">固定格線</option></select></label>
+          <span id="hsGridOpt" class="hidden">每頁 <input type="number" id="hsRows" value="5" min="1" max="12"> 列 × <input type="number" id="hsCols" value="2" min="1" max="6"> 欄</span>
+          <label>順序 <select id="hsOrder"><option value="row">由左到右，再往下一列</option><option value="col">由上到下，再往右一欄</option></select></label>
+          <label>背面 <select id="hsBack"><option value="none">只有正面</option><option value="mirror">每頁的下一頁是背面（翻面掃描，左右相反）</option><option value="same">每頁的下一頁是背面（位置相同）</option></select></label>
+          <button type="button" class="btn sm" id="hsReset">重新找名片</button>
+        </div>
+        <div id="hsPages" class="hs-pages"></div>
+        <div class="toolbar" style="margin-top:10px"><span class="stat" id="hsStat"></span><span class="spacer"></span>
+          <label class="hs-bid">批號 <input type="text" id="hsBatchId" placeholder="留空自動產生" maxlength="40"></label>
+          <button class="btn pri" id="hsSplit" disabled>切開並存入暫存</button></div>
+        <div class="progress hidden" id="hsProg"><div></div><span></span></div>
+      </div>
+      <div class="panel pad hs-step" id="hsStep2">
+        <h3 class="h">步驟 2　上傳名片資料（CSV 或 Excel）並對照</h3>
+        <p class="muted">欄位與「名片資料管理」相同（名片編號、分類、中文公司/機構⋯）。系統預設依順序對應（第 1 張影像對第 1 筆資料），也可以用影像辨識自動對照，或在每一列手動改。存檔前會檢查系統裡是否已有同一人（Email、手機、姓名＋公司），有的話會請你確認合併。</p>
+        <div class="hs-opts">
+          <label>暫存批次 <select id="hsBatchSel"></select></label>
+          <label class="btn sm hs-file">上傳 CSV／Excel<input type="file" id="hsData" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
+          <button type="button" class="btn sm" id="hsAi" disabled>辨識影像來核對</button>
+          <button type="button" class="btn sm" id="hsRecMap" disabled>依辨識結果自動對照</button>
+        </div>
+        <div class="progress hidden" id="hsProg2"><div></div><span></span></div>
+        <div class="panel" id="hsMatch"></div>
+        <div class="toolbar" style="margin-top:10px"><span class="stat" id="hsMatchStat"></span><span class="spacer"></span><button class="btn pri" id="hsSave" disabled>確認並儲存</button></div>
+      </div>
     </div>
 
     <!-- 新增客戶（掃描名片） -->
@@ -309,5 +352,6 @@
 <script src="imgfix.js"></script>
 <script src="vendor/qrcode.js"></script>
 <script src="scan.js"></script>
+<script src="history.js"></script>
 </body>
 </html>

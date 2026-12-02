@@ -564,6 +564,47 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
   ok(txt.includes('<t xml:space="preserve">00012</t>') && txt.includes('甲公司 &amp; &lt;乙&gt;'), '清單匯出：Excel 保留前導零並跳脫特殊字元');
 }
 
+// ---- 標籤管理（CRUD）與歷史資料合併 ----
+{
+  const T = '標籤測試' + uniq;
+  ok((await call(VW, 'tags', 'POST', { name: T })).status === 403, '標籤：檢視者不能新增');
+  let r = await call(ED, 'tags', 'POST', { name: T, note: '說明' });
+  ok(r.status === 201, '標籤：新增（還沒用在名片上）');
+  ok((await call(ED, 'tags', 'POST', { name: T.toUpperCase() })).status === 409, '標籤：同名（不分大小寫）不能重複新增');
+  ok((await call(ED, 'tags', 'POST', { name: 'a,b' })).status === 400, '標籤：名稱不能含逗號');
+  r = await call(VW, 'tags');
+  ok(r.status === 200 && r.data.tags.some(t => t.name === T && t.note === '說明'), '標籤：查看清單（含說明）');
+  const c1 = (await call(ED, 'cards', 'POST', { name: '標籤人' + uniq, tags: T + ',另一個' + uniq })).data.card;
+  r = await call(ED, 'tags/' + encodeURIComponent(T), 'PUT', { name: T + '新', note: '說明二' });
+  let cc = (await call(ED, 'cards')).data.cards.find(c => c.id === c1.id);
+  ok(r.status === 200 && r.data.changed === 1 && cc.tags.includes(T + '新') && !cc.tags.split(', ').includes(T), '標籤：改名同時更新名片');
+  r = await call(ED, 'tags');
+  ok(r.data.tags.some(t => t.name === T + '新' && t.note === '說明二') && !r.data.tags.some(t => t.name === T), '標籤：改名後定義與說明跟著改');
+  r = await call(ED, 'tags/' + encodeURIComponent(T + '新'), 'PUT', { name: '另一個' + uniq });
+  cc = (await call(ED, 'cards')).data.cards.find(c => c.id === c1.id);
+  ok(cc.tags === '另一個' + uniq, '標籤：改成已有的標籤＝合併');
+  r = await call(ED, 'tags/' + encodeURIComponent('另一個' + uniq), 'DELETE');
+  cc = (await call(ED, 'cards')).data.cards.find(c => c.id === c1.id);
+  ok(r.status === 200 && r.data.changed === 1 && !cc.tags && !(await call(ED, 'tags')).data.tags.some(t => t.name.startsWith('另一個' + uniq) || t.name.startsWith(T)), '標籤：刪除會從名片移除');
+
+  // 暫存名片合併到已有名片：只補空白、加上影像；不覆蓋原有影像（除非選取代）
+  const jpeg = () => { const b = new Uint8Array(1500); b[0] = 0xff; b[1] = 0xd8; b[2] = 0xff; return b; };
+  const up = async () => (await (await fetch(BASE + '/api/images', { method: 'POST', headers: { 'X-CRM': '1', 'Content-Type': 'image/jpeg', 'X-Dev-Email': ED }, body: jpeg() })).json()).id;
+  const bid = (await call(ED, 'scan/batches', 'POST', { id: 'H-' + uniq, note: '歷史資料' })).data.batch.id;
+  const it = (await call(ED, `scan/batches/${bid}/items`, 'POST', { front: await up() })).data.item;
+  const it2 = (await call(ED, `scan/batches/${bid}/items`, 'POST', { front: await up() })).data.item;
+  const base = (await call(ED, 'cards', 'POST', { name: '合併人' + uniq, title: '舊職稱' })).data.card;
+  r = await call(ED, `scan/items/${it.id}/merge`, 'POST', { card_id: base.id, _v: base._v, data: { name: '合併人' + uniq, title: '舊職稱', mobile: '0912-000-111' } });
+  ok(r.status === 200 && r.data.card.mobile === '0912-000-111' && r.data.card.img_front === it.front && r.data.card.title === '舊職稱', '合併：補上欄位與影像');
+  r = await call(ED, `scan/items/${it.id}/merge`, 'POST', { card_id: base.id, data: { name: 'x' } });
+  ok(r.status === 409, '合併：同一張暫存不能合併兩次');
+  const v2 = r.status && (await call(ED, 'cards')).data.cards.find(c => c.id === base.id);
+  r = await call(ED, `scan/items/${it2.id}/merge`, 'POST', { card_id: base.id, _v: v2._v, data: { name: '合併人' + uniq } });
+  ok(r.status === 200 && r.data.card.img_front === it.front, '合併：預設不覆蓋原有影像');
+  ok((await call(ED, `scan/items/${it2.id}/merge`, 'POST', { card_id: 'nope' })).status === 409, '合併：已存檔的暫存不能再合併');
+  ok((await call(VW, `scan/items/${it2.id}/merge`, 'POST', { card_id: base.id })).status === 403, '合併：檢視者不能用');
+}
+
 // ---- 停用 ----
 await call(ADMIN, 'users/' + encodeURIComponent(VW), 'PUT', { status: 'disabled' });
 ok((await call(VW, 'cards')).status === 403, '停用後無法讀取');
