@@ -400,6 +400,10 @@ table.lv-fixed td,table.lv-fixed th{overflow:hidden;text-overflow:ellipsis;word-
 .hs-opt{display:flex;align-items:center;gap:6px;margin:0;color:var(--text);font-size:13px;cursor:pointer}
 .hs-imgs{display:flex;gap:12px;margin:12px 0 6px}.hs-imgs img{width:200px;border:1px solid var(--line);border-radius:4px}
 .hs-recin{margin-top:6px}
+.hs-note{font-size:12px;color:#8a5a00;margin:2px 0}.hs-usedb{display:inline-flex;align-items:center;gap:4px;font-size:14px}
+.st-grid{display:grid;grid-template-columns:260px 1fr;gap:16px}.st-grid>div{min-width:0}.st-imgs img{width:100%;border:1px solid var(--line);border-radius:4px;margin-bottom:8px;cursor:zoom-in}
+.st-tbl input[type=text],.st-tbl textarea{width:100%;min-width:140px}.st-tbl td{font-size:13px}.st-tbl .st-chg{background:#fff7d6}
+@media (max-width:760px){ .st-grid{grid-template-columns:1fr} .st-imgs img{max-width:260px} }
 .hs-cardv dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;margin:0;font-size:13px}.hs-cardv dt{color:var(--muted)}.hs-cardv dd{margin:0}
 @media (max-width:760px){ .hs-pages{grid-template-columns:1fr} .hs-thumb{width:90px} .hs-imgs img{width:130px} }
 /* 清單欄位選擇 */

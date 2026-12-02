@@ -328,10 +328,10 @@ function hsDups(d){
 let hsIds={rev:-1};
 function hsIdOf(id){ if(hsIds.rev!==cardsRev||hsIds.n!==cards.length) hsIds={rev:cardsRev,n:cards.length,m:new Map(cards.map(c=>[c.id,c]))}; return hsIds.m.get(id)||null; }
 function hsEntries(){
-  const list=hsItems.map(it=>{ const j=hsMap.get(it.id); return {key:'it:'+it.id,it,j:j??-1,d:j>=0?hsRows[j]:null}; });
+  const list=hsItems.map(it=>{ const j=hsMap.get(it.id)??-1; return {key:'it:'+it.id,it,j,d:j>=0?hsRows[j]:hsUseDb()?hsRecRow(it):null}; });
   const used=new Set(list.map(e=>e.j)); hsRows.forEach((d,j)=>{ if(!used.has(j)) list.push({key:'row:'+j,it:null,j,d}); });
   for(const e of list){
-    e.rec=e.it?hsRec(e.it):null; e.score=e.d?hsScore(e.d,e.rec):null;
+    e.rec=e.it?hsRec(e.it):null; e.score=e.d&&!e.d._rec?hsScore(e.d,e.rec):null;
     if(e.d&&e.d._dupRev!==cardsRev){ e.d._dups=hsDups(e.d); e.d._dupRev=cardsRev; }
     e.dups=e.d?e.d._dups:[]; e.idTaken=e.d&&e.d.id?hsIdOf(e.d.id):null;
     if(!hsAct.has(e.key)) hsAct.set(e.key,!e.d?{act:'skip'}:e.dups.length?{act:'merge',target:e.dups[0].c.id}:{act:'new'});
@@ -345,11 +345,11 @@ const HS_PICK_MAX=60;   // 資料筆數超過時，對照改用輸入列號
 const HS_COLS=[
     {k:'seq',label:'#',nw:1,val:e=>e.it?String(e.it.seq):'—',sort:e=>e.it?String(e.it.seq).padStart(5,'0'):'99999'+String(e.j).padStart(5,'0')},
     {k:'img',label:'影像',nosort:1,noexp:1,html:e=>e.it?`<img class="hs-thumb" src="${thumbUrl(e.it.front)}" data-zoom="${esc(e.it.front)}" alt="名片" loading="lazy">`:'<span class="muted">（沒有影像）</span>'},
-    {k:'data',label:'對應的資料',val:e=>e.d?`第 ${e.d._row} 列 ${e.d.id||''} ${e.d.name||e.d.ename||''} ${e.d.company||''}`:'',sort:e=>e.d?String(e.d._row).padStart(6,'0'):'',
+    {k:'data',label:'對應的資料',val:e=>e.d?`${e.d._rec?'影像辨識':'第 '+e.d._row+' 列'} ${e.d.id||''} ${e.d.name||e.d.ename||''} ${e.d.company||''}`:'',sort:e=>e.d?String(e.d._row).padStart(6,'0'):'',
       html:e=>(e.it&&hsRows.length?(hsRows.length<=HS_PICK_MAX?`<select class="hs-pick" data-it="${esc(e.it.id)}"><option value="-1">（不對應，留在暫存）</option>${hsRows.map((d,j)=>`<option value="${j}" ${j===e.j?'selected':''}>第 ${d._row} 列：${esc([d.id,d.name||d.ename,d.company].filter(Boolean).join(' ').slice(0,40))}</option>`).join('')}</select>`
         // 資料很多時不用下拉選單（每張影像一個上千項的選單會讓畫面變慢），改成輸入列號
         :`<label class="hs-row">對應第 <input type="number" class="hs-pick" data-it="${esc(e.it.id)}" data-byrow="1" value="${e.d?e.d._row:''}" placeholder="列號" min="1"> 列 <span class="muted">（空白＝不對應）</span></label>`):e.d?`<b>第 ${e.d._row} 列</b>`:'')
-        +(e.d?`<div class="hs-d">${hsLine(e.d,HS_SHOW)}</div>`:'')},
+        +(e.d?(e.d._rec?'<div class="hs-note">沒有資料列，用影像辨識資料和系統現有名片比對</div>':'')+`<div class="hs-d">${hsLine(e.d,HS_SHOW)}</div>`:'')},
     {k:'rec',label:'影像辨識',m:1,val:e=>e.rec?[e.rec.name,e.rec.company,e.rec.mobile,e.rec.email].filter(Boolean).join(' '):'',html:e=>e.rec?`<div class="hs-d">${hsLine(e.rec,HS_SHOW.slice(1))}</div>`+(e.d&&!e.done&&hsRecDiff(e.d,e.rec).length?`<button type="button" class="btn sm hs-recin" data-recin="${esc(e.key)}">併入辨識資料（${hsRecDiff(e.d,e.rec).length} 欄）</button>`:''):(e.it?'<span class="muted">尚未辨識</span>':'')},
     {k:'score',label:'吻合',nw:1,val:e=>e.score==null?'':e.score>=3?'吻合':e.score>0?'部分吻合':'不符',sort:e=>e.score==null?'':String(e.score+10),
       html:e=>e.score==null?'':e.score>=3?'<span class="hs-ok">✓ 吻合</span>':e.score>0?'<span class="hs-warn">部分吻合</span>':'<span class="hs-bad">✗ 不符</span>'},
@@ -357,7 +357,7 @@ const HS_COLS=[
       html:e=>!e.d?'':(e.dups.length?e.dups.slice(0,3).map(x=>`<div class="hs-dup">⚠ 已有 <a href="#" data-card="${esc(x.c.id)}">${esc(x.c.id)} ${esc(x.c.name||x.c.ename||'')}</a> <span class="muted">${esc(x.c.company||'')}（${esc(x.why.join('、'))}）</span></div>`).join(''):'<span class="hs-ok">沒有重複</span>')
         +(e.idTaken&&!e.dups.some(x=>x.c===e.idTaken)?`<div class="muted">編號 ${esc(e.d.id)} 已被「${esc(e.idTaken.name||e.idTaken.company||'')}」使用，存檔時改用新編號</div>`:'')},
     {k:'act',label:'處理方式',nw:1,val:e=>e.done||({new:'新增',merge:'合併到 '+e.a.target,skip:'略過'}[e.a.act]),
-      html:e=>e.done?`<span class="hs-ok">${esc(e.done)}</span>`:!e.d?'<span class="muted">留在暫存</span>':`<select class="hs-act" data-key="${esc(e.key)}"><option value="new" ${e.a.act==='new'?'selected':''}>新增名片</option>${e.dups.map(x=>`<option value="merge:${esc(x.c.id)}" ${e.a.act==='merge'&&e.a.target===x.c.id?'selected':''}>合併到 ${esc(x.c.id)} ${esc(x.c.name||'')}</option>`).join('')}<option value="skip" ${e.a.act==='skip'?'selected':''}>略過</option></select>`}];
+      html:e=>e.done?`<span class="hs-ok">${esc(e.done)}</span>`:!e.d?'<span class="muted">留在暫存</span>':`${e.a.final?'<div class="hs-note">✎ 已逐筆確認</div>':''}<select class="hs-act" data-key="${esc(e.key)}"><option value="new" ${e.a.act==='new'?'selected':''}>新增名片</option>${e.dups.map(x=>`<option value="merge:${esc(x.c.id)}" ${e.a.act==='merge'&&e.a.target===x.c.id?'selected':''}>合併到 ${esc(x.c.id)} ${esc(x.c.name||'')}</option>`).join('')}<option value="skip" ${e.a.act==='skip'?'selected':''}>略過</option></select><div><button type="button" class="btn sm" data-step="${esc(e.key)}" style="margin-top:6px">逐筆比對／編輯</button></div>`}];
 const hsLV=ListView($('#hsMatch'),{id:'history-match',title:'歷史資料對照',sort:{k:'seq',dir:1},pageSize:20,count:false,
   empty:()=>hsBatch?'這個批次沒有待處理的名片，也還沒上傳資料':'請先選擇暫存批次，或在步驟 1 上傳 PDF',
   cols:HS_COLS,
@@ -369,7 +369,8 @@ function hsRender2(reset){
   const unmatched=list.filter(e=>e.it&&!e.d).length, noImg=list.filter(e=>!e.it&&e.d).length, bad=list.filter(e=>e.score!=null&&e.score<3).length;
   $('#hsMatchStat').innerHTML=hsBatch||hsRows.length?`影像 ${hsItems.length} 張、資料 ${hsRows.length} 筆${hsDataName?'（'+esc(hsDataName)+'）':''}。將新增 <b>${n('new')}</b>、合併 <b>${n('merge')}</b>、略過 ${n('skip')}`
     +(unmatched?`；${unmatched} 張影像沒有對應資料（會留在暫存）`:'')+(noImg?`；${noImg} 筆資料沒有影像（只存文字）`:'')+(bad?`；<span class="hs-bad">${bad} 張對照可能不符，請檢查</span>`:''):'';
-  $('#hsSave').disabled=!(n('new')+n('merge'));
+  $('#hsSave').disabled=!(n('new')+n('merge')); $('#hsStepAll').disabled=!list.some(e=>e.d&&!e.done);
+  $('#hsDbHint').textContent=hsUseDb()&&hsItems.some(it=>!hsRec(it))?`還有 ${hsItems.filter(it=>!hsRec(it)).length} 張影像沒辨識，請先按「辨識影像來核對」才能和系統資料比對`:'';
   $('#hsRecFill').disabled=!list.some(e=>e.d&&!e.done&&e.score>=3&&hsRecDiff(e.d,e.rec).some(f=>!e.d[f.k]));
   $('#hsAi').disabled=!hsItems.length; $('#hsRecMap').disabled=!hsItems.some(it=>hsRec(it))||!hsRows.length;
 }
@@ -405,10 +406,11 @@ $('#hsMatch').addEventListener('change',e=>{
     // 同一筆資料只能對到一張影像：被搶走的那張改成不對應
     if(j>=0) for(const [k,v] of hsMap) if(v===j&&k!==id) hsMap.set(k,-1);
     hsMap.set(id,j); hsAct.delete('it:'+id); setTimeout(()=>hsRender2(),0); return; }   // 等輸入框的 blur 結束再重畫
-  const a=e.target.closest('.hs-act'); if(a){ const v=a.value; hsAct.set(a.dataset.key,v.startsWith('merge:')?{act:'merge',target:v.slice(6)}:{act:v}); hsRender2(); }
+  const a=e.target.closest('.hs-act'); if(a){ const v=a.value, old=hsAct.get(a.dataset.key)||{}; hsAct.set(a.dataset.key,{...(v.startsWith('merge:')?{act:'merge',target:v.slice(6)}:{act:v}),final:old.final}); hsRender2(); }
 });
 $('#hsMatch').addEventListener('click',e=>{
   const z=e.target.closest('[data-zoom]'); if(z){ lightbox(z.dataset.zoom,'名片'); return; }
+  const st=e.target.closest('[data-step]'); if(st){ hsStepDialog(st.dataset.step); return; }
   const ri=e.target.closest('[data-recin]'); if(ri){ const x=hsEntries().find(v=>v.key===ri.dataset.recin); if(x) hsRecDialog(x); return; }
   const c=e.target.closest('[data-card]'); if(c){ e.preventDefault(); viewCard(c.dataset.card); }
 });
@@ -482,6 +484,21 @@ function hsMergeDialog(e,c){
   });
 }
 const hsClean=d=>{ const o={}; CSV_KEYS.forEach(k=>{ if(d[k]!==undefined) o[k]=d[k]; }); return o; };
+const HS_ALLNEW=()=>Object.fromEntries(HS_FIELDS.map(f=>[f.k,'new']));
+// 存一筆：act＝new／merge；pick＝每欄要用哪邊（逐筆確認過的一律用畫面上編輯後的內容）
+async function hsSaveOne(e,act,target,pick,img){
+  if(act==='merge'){
+    const c=cards.find(x=>x.id===target); if(!c) throw new Error('找不到要合併的名片 '+target);
+    const data=hsClean(hsMergeData(c,e.d,pick));
+    const r=e.it?await api('scan/items/'+encodeURIComponent(e.it.id)+'/merge',{method:'POST',body:{card_id:c.id,data,_v:c._v,img:img||'fill'}})
+      :await api('cards/'+encodeURIComponent(c.id),{method:'PUT',body:{...c,...data,_v:c._v}});
+    applyLocal(r.card,true); hsDone.set(e.key,'✓ 已合併到 '+c.id); return 'merge';
+  }
+  const data=hsClean(e.d); if(data.id&&cards.some(c=>c.id===data.id)) data.id='';
+  const post=async dd=>e.it?api('scan/items/'+encodeURIComponent(e.it.id)+'/save',{method:'POST',body:{data:dd}}):api('cards',{method:'POST',body:dd});
+  let r; try{ r=await post(data); }catch(x){ if(x.status===409&&/編號/.test(x.message)&&data.id){ data.id=''; r=await post(data); } else throw x; }
+  applyLocal(r.card,true); hsDone.set(e.key,'✓ 已新增 '+r.card.id); return 'new';
+}
 $('#hsSave').onclick=()=>busy($('#hsSave'),async()=>{
   const list=hsEntries().filter(e=>e.d&&!e.done&&e.a.act!=='skip');
   if(!list.length) return;
@@ -490,27 +507,18 @@ $('#hsSave').onclick=()=>busy($('#hsSave'),async()=>{
   const prog=$('#hsProg2'); prog.classList.remove('hidden');
   for(let i=0;i<list.length;i++){
     const e=list[i]; prog.firstElementChild.style.width=Math.round(i/list.length*100)+'%'; prog.lastElementChild.textContent=`存檔第 ${i+1} / ${list.length} 筆…`;
-    let act=e.a.act, target=e.a.target, pick=null, img='fill';
-    // 存檔前再檢查一次（上傳後可能有人新增了同一人）
-    if(act==='new'){ const d2=hsDups(e.d); if(d2.length){ act='merge'; target=d2[0].c.id; e.dups=d2; } }
+    let act=e.a.act, target=e.a.target, pick=null, img=e.a.img||'fill';
+    // 存檔前再檢查一次（上傳後可能有人新增了同一人）；逐筆確認過的照使用者的選擇
+    if(act==='new'&&!e.a.final){ const d2=hsDups(e.d); if(d2.length){ act='merge'; target=d2[0].c.id; e.dups=d2; } }
     if(act==='merge'){
       const c=cards.find(x=>x.id===target);
       if(!c) act='new';
+      else if(e.a.final) pick=HS_ALLNEW();
       else if(!auto){ prog.classList.add('hidden'); const r=await hsMergeDialog(e,c); prog.classList.remove('hidden'); act=r.act; pick=r.pick; img=r.img||'fill'; auto=r.all&&r.act==='merge'; }
     }
     try{
       if(act==='skip'){ nSkip++; hsAct.set(e.key,{act:'skip'}); continue; }
-      if(act==='merge'){
-        const c=cards.find(x=>x.id===target), data=hsClean(hsMergeData(c,e.d,pick));
-        const r=e.it?await api('scan/items/'+encodeURIComponent(e.it.id)+'/merge',{method:'POST',body:{card_id:c.id,data,_v:c._v,img}})
-          :await api('cards/'+encodeURIComponent(c.id),{method:'PUT',body:{...c,...data,_v:c._v}});
-        applyLocal(r.card,true); hsDone.set(e.key,'✓ 已合併到 '+c.id); nMerge++;
-      } else {
-        const data=hsClean(e.d); if(data.id&&cards.some(c=>c.id===data.id)) data.id='';
-        const post=async dd=>e.it?api('scan/items/'+encodeURIComponent(e.it.id)+'/save',{method:'POST',body:{data:dd}}):api('cards',{method:'POST',body:dd});
-        let r; try{ r=await post(data); }catch(x){ if(x.status===409&&/編號/.test(x.message)&&data.id){ data.id=''; r=await post(data); } else throw x; }
-        applyLocal(r.card,true); hsDone.set(e.key,'✓ 已新增 '+r.card.id); nNew++;
-      }
+      if((await hsSaveOne(e,act,target,pick,img))==='merge') nMerge++; else nNew++;
     }catch(x){ errs.push(`${e.d.name||e.d.company||'第 '+e.d._row+' 列'}：${x.message}`); hsDone.delete(e.key); }
   }
   prog.classList.add('hidden');
@@ -518,6 +526,89 @@ $('#hsSave').onclick=()=>busy($('#hsSave'),async()=>{
   hsRender2();
   alertBox(`完成：新增 ${nNew} 張、合併 ${nMerge} 張${nSkip?`、略過 ${nSkip} 張`:''}。${errs.length?`\n\n以下 ${errs.length} 筆沒有存成功：\n`+errs.slice(0,20).join('\n'):''}`);
 });
+
+/* ---------- 與現有資料庫比對、逐筆比對編輯（v1.16.0） ---------- */
+// 勾選後，沒有對應資料列的影像用辨識結果當資料，和系統現有名片比對（找同一人、合併或新增）
+const hsUseDb=()=>!!($('#hsUseDb')&&$('#hsUseDb').checked);
+const hsRecRows=new Map();
+function hsRecRow(it){
+  const rec=hsRec(it); if(!rec) return null;
+  let d=hsRecRows.get(it.id); if(d) return d;
+  d={_row:'辨識',_rec:1}; CSV_KEYS.forEach(k=>{ if(k!=='id'&&rec[k]) d[k]=String(rec[k]).trim(); });
+  hsRecRows.set(it.id,d); return d;
+}
+$('#hsUseDb').addEventListener('change',()=>{
+  // 沒有資料列的影像重新判斷處理方式（原本是「留在暫存」）
+  for(const it of hsItems) if((hsMap.get(it.id)??-1)<0){ hsAct.delete('it:'+it.id); }
+  hsRender2();
+});
+$('#hsStepAll').onclick=()=>hsStepDialog();
+// 逐筆比對：影像、影像辨識、資料檔、系統現有名片並排，中間一欄可直接編輯；可以一筆一筆存檔
+function hsStepDialog(startKey){
+  let list=hsEntries().filter(e=>e.d&&!e.done);
+  if(!list.length){ toast('沒有需要比對的資料'); return; }
+  let i=Math.max(0,list.findIndex(e=>e.key===startKey));
+  const m=openModal(`<h2 id="stT"></h2><div class="body" id="stB"></div>
+    <div class="foot"><span class="muted" id="stPos" style="margin-right:auto;align-self:center"></span><button class="btn" data-prev>‹ 上一筆</button><button class="btn" data-next>下一筆 ›</button><button class="btn" data-close>關閉</button><button class="btn pri" data-save>存檔這一筆</button></div>`);
+  m.firstElementChild.classList.add('wide'); m.dataset.locked='1';
+  const form=()=>m.querySelector('#stForm');
+  const cardOf=e=>e.a.act==='merge'?cards.find(c=>c.id===e.a.target):null;
+  // 畫面上編輯的內容寫回這筆資料（之後按「確認並儲存」也照這個內容）
+  const keep=()=>{
+    const e=list[i], f=form(); if(!f||hsDone.get(e.key)) return;
+    const v=f.querySelector('#stAct').value; const a=v.startsWith('merge:')?{act:'merge',target:v.slice(6)}:{act:v};
+    if(a.act!=='skip'){ for(const x of HS_FIELDS){ const el=f.elements['f_'+x.k]; if(!el) continue; e.d[x.k]=x.role?(el.checked?'V':''):el.value.trim(); } e.d._dupRev=-1; }
+    const im=f.querySelector('#stImg'); hsAct.set(e.key,{...a,final:1,img:im&&im.checked?'replace':'fill'});
+  };
+  const draw=()=>{
+    const e=list[i]; e.a=hsAct.get(e.key)||e.a; const c=cardOf(e), rec=e.rec||{}, raw=e.d._rec?null:e.d;
+    m.querySelector('#stT').textContent=`逐筆比對：${e.it?'影像 #'+e.it.seq:''}${e.d._rec?'（影像辨識資料）':'　資料第 '+e.d._row+' 列'}`;
+    m.querySelector('#stPos').textContent=`第 ${i+1} / ${list.length} 筆`;
+    m.querySelector('[data-prev]').disabled=i===0; m.querySelector('[data-next]').disabled=i===list.length-1;
+    if(hsDone.get(e.key)){ m.querySelector('#stB').innerHTML=`<p class="hs-ok">${esc(hsDone.get(e.key))}</p>`; m.querySelector('[data-save]').disabled=true; return; }
+    m.querySelector('[data-save]').disabled=false;
+    // 合併時，編輯欄的初始值＝合併預設結果（原本有資料保留原本的，空白才用新的）；已逐筆確認過的照確認內容
+    const base=c&&!e.a.final?hsMergeData(c,e.d,null):e.d;
+    const cell=(v,src)=>v?`<span>${esc(v)}</span> <button type="button" class="btn sm" data-use="${src}" title="用這個值">←</button>`:'<span class="muted">—</span>';
+    m.querySelector('#stB').innerHTML=`<form id="stForm" class="st-grid" onsubmit="return false">
+      <div class="st-imgs">${e.it?`<img src="${thumbUrl(e.it.front)}" data-zoomst="${esc(e.it.front)}" alt="名片正面">${e.it.back?`<img src="${thumbUrl(e.it.back)}" data-zoomst="${esc(e.it.back)}" alt="名片背面">`:''}`:'<div class="muted">（沒有影像）</div>'}</div>
+      <div>
+        <div class="field"><label>處理方式</label><select id="stAct"><option value="new" ${e.a.act==='new'?'selected':''}>新增名片</option>${e.dups.map(x=>`<option value="merge:${esc(x.c.id)}" ${e.a.act==='merge'&&e.a.target===x.c.id?'selected':''}>合併到 ${esc(x.c.id)} ${esc(x.c.name||x.c.ename||'')}（${esc(x.why.join('、'))}）</option>`).join('')}<option value="skip" ${e.a.act==='skip'?'selected':''}>略過</option></select>
+          ${e.dups.length?'':'<div class="muted">系統裡沒有找到同一人（依 Email、手機、姓名＋公司比對）</div>'}</div>
+        ${c&&e.it&&(c.img_front||c.img_back)?'<label class="hs-opt"><input type="checkbox" id="stImg" '+(e.a.img==='replace'?'checked':'')+'> 用這次的影像取代系統現有的名片影像</label>':''}
+        <div class="tbl-wrap"><table class="hs-merge st-tbl"><thead><tr><th class="nosort">欄位</th><th class="nosort">要存的內容（可修改）</th><th class="nosort">影像辨識</th>${raw?'<th class="nosort">資料檔</th>':''}${c?`<th class="nosort">系統現有 ${esc(c.id)}</th>`:''}</tr></thead><tbody>
+        ${HS_FIELDS.map(f=>{ const v=base[f.k]||''; return `<tr data-k="${f.k}"><td class="nw">${esc(f.label)}</td>
+          <td>${f.role?`<input type="checkbox" name="f_${f.k}" ${v?'checked':''}>`:f.k==='note'?`<textarea name="f_${f.k}" rows="2">${esc(v)}</textarea>`:`<input type="text" name="f_${f.k}" value="${esc(v)}">`}</td>
+          <td>${f.role?'':cell(rec[f.k],'rec')}</td>${raw?`<td>${f.role?(raw[f.k]?'✓':''):cell(raw[f.k],'raw')}</td>`:''}${c?`<td>${f.role?(c[f.k]?'✓':''):cell(c[f.k],'card')}</td>`:''}</tr>`; }).join('')}
+        </tbody></table></div>
+        <p class="muted">按「←」把那一欄的內容放進「要存的內容」。按「上一筆／下一筆」會保留你的修改；「存檔這一筆」會馬上存進系統。</p>
+        <div class="err" id="stErr"></div>
+      </div></form>`;
+    const f=form();
+    // 改成合併到某張名片時，空白的欄位用系統現有的內容補上（編輯欄看得到，可以再改）
+    f.querySelector('#stAct').onchange=()=>{ keep(); const e2=list[i], c2=cardOf({a:hsAct.get(e2.key)}); if(c2) for(const x of HS_FIELDS) if(!e2.d[x.k]&&c2[x.k]) e2.d[x.k]=c2[x.k]; draw(); };
+    f.addEventListener('click',ev=>{
+      const u=ev.target.closest('[data-use]'); if(u){ const k=u.closest('tr').dataset.k, src=u.dataset.use; const val=src==='rec'?rec[k]:src==='raw'?raw[k]:c[k];
+        const el=f.elements['f_'+k]; if(el){ el.value=String(val||'').trim(); el.classList.add('st-chg'); } return; }
+      const z=ev.target.closest('[data-zoomst]'); if(z) lightbox(z.dataset.zoomst,'名片');
+    });
+  };
+  const go=d=>{ keep(); i=Math.max(0,Math.min(list.length-1,i+d)); draw(); };
+  m.querySelector('[data-prev]').onclick=()=>go(-1);
+  m.querySelector('[data-next]').onclick=()=>go(1);
+  m.querySelector('[data-close]').onclick=()=>{ keep(); m.remove(); hsRender2(); };
+  m.querySelector('[data-save]').onclick=()=>busy(m.querySelector('[data-save]'),async()=>{
+    keep(); const e=list[i], a=hsAct.get(e.key);
+    if(a.act==='skip'){ go(1); return; }
+    if(!HS_FIELDS.some(f=>!f.role&&e.d[f.k])){ m.querySelector('#stErr').textContent='至少要有一個欄位有資料'; return; }
+    try{ await hsSaveOne(e,a.act,a.target,HS_ALLNEW(),a.img); }
+    catch(x){ m.querySelector('#stErr').textContent=x.message+(x.status===409?'（請關閉後重新整理再試）':''); return; }
+    buildCatFilter(); renderCards(); coRefresh(); hsRender2();
+    toast(hsDone.get(e.key)||'已存檔');
+    if(i<list.length-1) go(1); else draw();
+  });
+  draw();
+}
 TAB_HOOKS.history={ enter(){ hsLoadBatches().catch(e=>alertBox(e.message)); hsClrLoad(); } };
 
 /* ---------- 暫存資料清空（v1.13.0） ---------- */

@@ -16,7 +16,7 @@ const FEATURES = [
   ['tagco', '標籤查公司', ['#tcMode', '#tcList']],
   ['scan', '掃描暫存', ['#scanBatchSel']],
   ['review', '暫存修改', ['#rvBatchSel']],
-  ['history', '歷史資料（匯入、併入辨識資料、暫存清空）', ['#hsFile', '#hsData', '#hsRecFill', '#hsClrList', '#hsClearAll']],
+  ['history', '歷史資料（匯入、資料庫比對、逐筆比對、併入辨識資料、暫存清空）', ['#hsFile', '#hsData', '#hsUseDb', '#hsStepAll', '#hsRecFill', '#hsClrList', '#hsClearAll']],
   ['tags', '標籤管理', ['#btnTagNew', '#tagList']],
   ['cstatus', '聯絡狀態管理', ['#btnCsNew', '#csList tbody tr']],
   ['users', '帳號管理', ['#btnAddUser', '#userList']],

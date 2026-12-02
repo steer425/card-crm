@@ -231,14 +231,17 @@
       </div>
       <div class="panel pad hs-step" id="hsStep2">
         <h3 class="h">步驟 2　上傳名片資料（CSV 或 Excel）並對照</h3>
-        <p class="muted">欄位與「名片資料管理」相同（名片編號、分類、中文公司/機構⋯）。系統預設依順序對應（第 1 張影像對第 1 筆資料），也可以用影像辨識自動對照，或在每一列手動改。存檔前會檢查系統裡是否已有同一人（Email、手機、姓名＋公司），有的話會請你確認合併。<br><b>上限：</b>CSV／Excel 每個檔案 5 MB，一次最多 1000 筆（筆數較多時會請你選這次要處理的範圍，分幾次處理）。</p>
+        <p class="muted">欄位與「名片資料管理」相同（名片編號、分類、中文公司/機構⋯）。系統預設依順序對應（第 1 張影像對第 1 筆資料），也可以用影像辨識自動對照，或在每一列手動改。存檔前會檢查系統裡是否已有同一人（Email、手機、姓名＋公司），有的話會請你確認合併。勾選「與現有資料庫資料比對」時，沒有資料檔的影像也會用辨識結果和系統現有名片比對；「逐筆比對／編輯」可以一筆一筆核對並直接修改。<br><b>上限：</b>CSV／Excel 每個檔案 5 MB，一次最多 1000 筆（筆數較多時會請你選這次要處理的範圍，分幾次處理）。</p>
         <div class="hs-opts">
           <label>暫存批次 <select id="hsBatchSel"></select></label>
           <label class="btn sm hs-file">上傳 CSV／Excel<input type="file" id="hsData" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
           <button type="button" class="btn sm" id="hsAi" disabled>辨識影像來核對</button>
           <button type="button" class="btn sm" id="hsRecMap" disabled>依辨識結果自動對照</button>
+          <label class="hs-usedb"><input type="checkbox" id="hsUseDb"> 與現有資料庫資料比對</label>
+          <button type="button" class="btn sm" id="hsStepAll" disabled>逐筆比對／編輯…</button>
           <button type="button" class="btn sm" id="hsRecFill" disabled title="對照吻合的資料列，資料檔空白的欄位用影像辨識結果補上">辨識資料補入空白欄位</button>
         </div>
+        <div class="muted" id="hsDbHint"></div>
         <div class="progress hidden" id="hsProg2"><div></div><span></span></div>
         <div class="panel" id="hsMatch"></div>
         <div class="toolbar" style="margin-top:10px"><span class="stat" id="hsMatchStat"></span><span class="spacer"></span><button class="btn pri" id="hsSave" disabled>確認並儲存</button></div>
