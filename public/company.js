@@ -130,7 +130,7 @@ function companyEdit(k){
     <div class="foot"><button class="btn" data-n>取消</button><button class="btn pri" data-y>儲存</button></div>`,1);
   d.querySelector('[data-n]').onclick=()=>d.remove();
   d.querySelector('[data-y]').onclick=()=>busy(d.querySelector('[data-y]'),async()=>{
-    const r=await api('companies/'+encodeURIComponent(k),{method:'PUT',body:{name:g.name,status:d.querySelector('#cmSt').value,note:d.querySelector('#cmNote').value}});
+    const r=await api('companies/'+encodeURIComponent(k),{method:'PUT',body:{name:g.name,status:d.querySelector('#cmSt').value,note:d.querySelector('#cmNote').value,_v:m.updated_at||0}});
     coMeta.set(k,r.company); d.remove(); toast('已儲存'); coMetaRefresh(); api('contact-statuses').then(x=>{ csList=x.statuses; if(curTab==='cstatus') csRender(); }).catch(()=>{});
   });
 }
@@ -170,7 +170,7 @@ function csEdit(name){
   d.querySelector('[data-y]').onclick=()=>busy(d.querySelector('[data-y]'),async()=>{
     const body={name:d.querySelector('#csName').value.trim(),color:d.querySelector('#csColor').value,sort:Number(d.querySelector('#csSort').value)||0,note:d.querySelector('#csNote').value};
     if(!body.name){ d.querySelector('#csErr').textContent='請輸入狀態名稱'; return; }
-    const r=x?await api('contact-statuses/'+encodeURIComponent(x.name),{method:'PUT',body}):await api('contact-statuses',{method:'POST',body});
+    const r=x?await api('contact-statuses/'+encodeURIComponent(x.name),{method:'PUT',body:{...body,_was:{name:x.name,color:x.color,sort:x.sort,note:x.note||''}}}):await api('contact-statuses',{method:'POST',body});
     csList=r.statuses; d.remove(); await loadCompanyMeta(); csRender(); toast(x?'已儲存':'已新增');
   });
 }

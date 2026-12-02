@@ -181,7 +181,7 @@ $('#hsSplit').onclick=()=>busy($('#hsSplit'),async()=>{
   if(total>UPLOAD_RULES.pdf.maxCards){ alertBox(`這次共 ${total} 張名片，一次最多切 ${UPLOAD_RULES.pdf.maxCards} 張。\n請重新上傳 PDF 並選較少的頁數（分幾次處理），或移除不要的框。`); return; }
   const want=$('#hsBatchId').value.trim();
   const note=('歷史資料：'+hsFileName).slice(0,200);
-  const b=(await api('scan/batches',{method:'POST',body:{id:want,note}})).batch;
+  const b=(await api('scan/batches',{method:'POST',body:{id:want,note,private:1}})).batch;
   const prog=$('#hsProg'); prog.classList.remove('hidden');
   let done=0, fail=0;
   for(let i=0;i<hsPages.length;i++){
@@ -350,7 +350,7 @@ const HS_COLS=[
         // 資料很多時不用下拉選單（每張影像一個上千項的選單會讓畫面變慢），改成輸入列號
         :`<label class="hs-row">對應第 <input type="number" class="hs-pick" data-it="${esc(e.it.id)}" data-byrow="1" value="${e.d?e.d._row:''}" placeholder="列號" min="1"> 列 <span class="muted">（空白＝不對應）</span></label>`):e.d?`<b>第 ${e.d._row} 列</b>`:'')
         +(e.d?`<div class="hs-d">${hsLine(e.d,HS_SHOW)}</div>`:'')},
-    {k:'rec',label:'影像辨識',m:1,val:e=>e.rec?[e.rec.name,e.rec.company,e.rec.mobile,e.rec.email].filter(Boolean).join(' '):'',html:e=>e.rec?`<div class="hs-d">${hsLine(e.rec,HS_SHOW.slice(1))}</div>`:(e.it?'<span class="muted">尚未辨識</span>':'')},
+    {k:'rec',label:'影像辨識',m:1,val:e=>e.rec?[e.rec.name,e.rec.company,e.rec.mobile,e.rec.email].filter(Boolean).join(' '):'',html:e=>e.rec?`<div class="hs-d">${hsLine(e.rec,HS_SHOW.slice(1))}</div>`+(e.d&&!e.done&&hsRecDiff(e.d,e.rec).length?`<button type="button" class="btn sm hs-recin" data-recin="${esc(e.key)}">併入辨識資料（${hsRecDiff(e.d,e.rec).length} 欄）</button>`:''):(e.it?'<span class="muted">尚未辨識</span>':'')},
     {k:'score',label:'吻合',nw:1,val:e=>e.score==null?'':e.score>=3?'吻合':e.score>0?'部分吻合':'不符',sort:e=>e.score==null?'':String(e.score+10),
       html:e=>e.score==null?'':e.score>=3?'<span class="hs-ok">✓ 吻合</span>':e.score>0?'<span class="hs-warn">部分吻合</span>':'<span class="hs-bad">✗ 不符</span>'},
     {k:'dup',label:'重複檢查',val:e=>e.dups.map(x=>`${x.c.id} ${x.c.name||x.c.ename||''}（${x.why.join('、')}）`).join('；')+(e.idTaken&&!e.dups.some(x=>x.c===e.idTaken)?`編號 ${e.d.id} 已被 ${e.idTaken.name||e.idTaken.company} 使用`:''),
@@ -370,6 +370,7 @@ function hsRender2(reset){
   $('#hsMatchStat').innerHTML=hsBatch||hsRows.length?`影像 ${hsItems.length} 張、資料 ${hsRows.length} 筆${hsDataName?'（'+esc(hsDataName)+'）':''}。將新增 <b>${n('new')}</b>、合併 <b>${n('merge')}</b>、略過 ${n('skip')}`
     +(unmatched?`；${unmatched} 張影像沒有對應資料（會留在暫存）`:'')+(noImg?`；${noImg} 筆資料沒有影像（只存文字）`:'')+(bad?`；<span class="hs-bad">${bad} 張對照可能不符，請檢查</span>`:''):'';
   $('#hsSave').disabled=!(n('new')+n('merge'));
+  $('#hsRecFill').disabled=!list.some(e=>e.d&&!e.done&&e.score>=3&&hsRecDiff(e.d,e.rec).some(f=>!e.d[f.k]));
   $('#hsAi').disabled=!hsItems.length; $('#hsRecMap').disabled=!hsItems.some(it=>hsRec(it))||!hsRows.length;
 }
 $('#hsBatchSel').addEventListener('change',()=>busy(null,hsLoadItems));
@@ -408,8 +409,36 @@ $('#hsMatch').addEventListener('change',e=>{
 });
 $('#hsMatch').addEventListener('click',e=>{
   const z=e.target.closest('[data-zoom]'); if(z){ lightbox(z.dataset.zoom,'名片'); return; }
+  const ri=e.target.closest('[data-recin]'); if(ri){ const x=hsEntries().find(v=>v.key===ri.dataset.recin); if(x) hsRecDialog(x); return; }
   const c=e.target.closest('[data-card]'); if(c){ e.preventDefault(); viewCard(c.dataset.card); }
 });
+/* 影像辨識資料併入對照的資料列（v1.16.0）：辨識出的欄位比資料檔多或不同時，逐欄選擇要不要用辨識結果 */
+const HS_REC_FIELDS=FIELDS.filter(f=>!['id','cat','created','note'].includes(f.k)).map(f=>({k:f.k,label:f.label.replace(/ \(.*\)/,'')}));
+function hsRecDiff(d,rec){ if(!d||!rec) return []; return HS_REC_FIELDS.filter(f=>{ const v=String(rec[f.k]||'').trim(); return v&&v!==String(d[f.k]||'').trim(); }); }
+function hsRecApply(d,rec,keys){ for(const k of keys){ const v=String(rec[k]||'').trim(); if(v) d[k]=v; } d._dupRev=-1; }
+function hsRecDialog(e){
+  const diff=hsRecDiff(e.d,e.rec); if(!diff.length){ toast('辨識資料沒有可以併入的欄位'); return; }
+  const m=openModal(`<h2>併入影像辨識資料：第 ${e.d._row} 列</h2><div class="body">
+    <p style="margin-top:0">勾選要用「影像辨識」內容的欄位（預設只勾資料檔空白的欄位）。只會改這次對照中的資料，按「確認並儲存」才會存檔。</p>
+    ${e.it?`<div class="hs-imgs"><div><img src="${thumbUrl(e.it.front)}" data-zoom="${esc(e.it.front)}" alt="名片"></div></div>`:''}
+    <div class="tbl-wrap"><table class="hs-merge"><thead><tr><th class="nosort"><input type="checkbox" id="riAll" title="全選"></th><th class="nosort">欄位</th><th class="nosort">資料檔</th><th class="nosort">影像辨識</th></tr></thead><tbody>
+    ${diff.map(f=>`<tr><td><input type="checkbox" name="ri" value="${f.k}" ${e.d[f.k]?'':'checked'}></td><td class="nw">${esc(f.label)}</td>
+      <td>${e.d[f.k]?esc(e.d[f.k]):'<span class="muted">（空白）</span>'}</td><td>${esc(e.rec[f.k])}</td></tr>`).join('')}</tbody></table></div></div>
+    <div class="foot"><button class="btn" data-n>取消</button><button class="btn pri" data-y>併入勾選的欄位</button></div>`,1);
+  m.querySelector('#riAll').onchange=ev=>m.querySelectorAll('input[name=ri]').forEach(c=>{ c.checked=ev.target.checked; });
+  m.querySelector('[data-n]').onclick=()=>m.remove();
+  m.querySelector('[data-y]').onclick=()=>{
+    const keys=[...m.querySelectorAll('input[name=ri]:checked')].map(c=>c.value); m.remove();
+    if(!keys.length) return;
+    hsRecApply(e.d,e.rec,keys); hsAct.delete(e.key); hsRender2(); toast(`已併入 ${keys.length} 個欄位`);
+  };
+}
+$('#hsRecFill').onclick=()=>{
+  const list=hsEntries().filter(e=>e.d&&!e.done&&e.score>=3);
+  let rows=0, n=0;
+  for(const e of list){ const keys=hsRecDiff(e.d,e.rec).filter(f=>!e.d[f.k]).map(f=>f.k); if(keys.length){ hsRecApply(e.d,e.rec,keys); hsAct.delete(e.key); rows++; n+=keys.length; } }
+  hsRender2(); toast(rows?`已補入 ${rows} 筆、共 ${n} 個空白欄位`:'沒有可以補入的空白欄位');
+};
 $('#hsRecMap').onclick=()=>{ hsAutoMap(true); hsRender2(); toast('已依辨識結果重新對照'); };
 $('#hsAi').onclick=()=>busy($('#hsAi'),async()=>{
   const todo=hsItems.filter(it=>!hsRec(it)); if(!todo.length){ toast('這批影像都已辨識過'); return; }
@@ -502,7 +531,8 @@ const hsClrLV=ListView($('#hsClrList'),{id:'history-clear',title:'歷史資料�
   actions:b=>`<button class="btn sm danger" data-hsclr="${esc(b.id)}">清空</button>`});
 async function hsClrLoad(){
   try{ const r=await api('scan/batches'), all=$('#hsClrAll').checked;
-    hsClrRows=r.batches.filter(b=>(b.pending>0||!b.saved)&&(all||String(b.note||'').startsWith('歷史資料')));
+    // 只列自己建立的批次（rules.md §8）：別人的歷史資料本來就看不到；一般掃描批次是共用的，只能清自己建立的
+    hsClrRows=r.batches.filter(b=>(b.pending>0||!b.saved)&&b.created_by===myEmail&&(all||b.private||String(b.note||'').startsWith('歷史資料')));
     hsClrLV.set(hsClrRows); $('#hsClearAll').disabled=!hsClrRows.length; }catch(e){ alertBox(e.message); }
 }
 $('#hsClrAll').addEventListener('change',hsClrLoad);

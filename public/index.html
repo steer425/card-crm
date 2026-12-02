@@ -237,6 +237,7 @@
           <label class="btn sm hs-file">上傳 CSV／Excel<input type="file" id="hsData" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
           <button type="button" class="btn sm" id="hsAi" disabled>辨識影像來核對</button>
           <button type="button" class="btn sm" id="hsRecMap" disabled>依辨識結果自動對照</button>
+          <button type="button" class="btn sm" id="hsRecFill" disabled title="對照吻合的資料列，資料檔空白的欄位用影像辨識結果補上">辨識資料補入空白欄位</button>
         </div>
         <div class="progress hidden" id="hsProg2"><div></div><span></span></div>
         <div class="panel" id="hsMatch"></div>
@@ -244,8 +245,8 @@
       </div>
       <div class="panel pad hs-step">
         <h3 class="h">暫存資料清空</h3>
-        <p class="muted">清掉歷史資料匯入留下、還沒存檔的暫存名片與影像（已存成客戶名片的不受影響）。整批都沒存過名片的批次會一起刪除。</p>
-        <div class="toolbar"><label class="muted"><input type="checkbox" id="hsClrAll"> 也顯示一般掃描的暫存批次</label><span class="spacer"></span>
+        <p class="muted">清掉<b>你自己</b>匯入歷史資料留下、還沒存檔的暫存名片與影像（已存成客戶名片的不受影響；別人上傳的你看不到也清不到）。整批都沒存過名片的批次會一起刪除。</p>
+        <div class="toolbar"><label class="muted"><input type="checkbox" id="hsClrAll"> 也顯示我建立的一般掃描批次</label><span class="spacer"></span>
           <button class="btn danger" id="hsClearAll" disabled>清空全部（列出的批次）…</button></div>
         <div class="progress hidden" id="hsProg3"><div></div><span></span></div>
         <div id="hsClrList"></div>

@@ -780,6 +780,53 @@ ok(['user_apply', 'user_approve', 'card_create', 'card_update', 'card_delete', '
   await call(ADMIN, 'users/' + encodeURIComponent(ED), 'PUT', { role: 'editor' });
 }
 
+// ---- 多人同時作業（rules.md §8）：歷史資料暫存各自獨立；共用資料不能互相蓋掉 ----
+{
+  const jpeg = i => { const b = new Uint8Array(1500); b[0] = 0xff; b[1] = 0xd8; b[2] = 0xff; b[3] = i; b[4] = 77; b[5] = uniq.charCodeAt(1); return b; };
+  const up = async (who, i) => (await (await fetch(BASE + '/api/images', { method: 'POST', headers: { 'X-CRM': '1', 'Content-Type': 'image/jpeg', 'X-Dev-Email': who }, body: jpeg(i) })).json()).id;
+  const pa = 'HS甲-' + uniq, pb = 'HS乙-' + uniq;
+  r = await call(ED, 'scan/batches', 'POST', { id: pa, note: '歷史資料：甲.pdf', private: 1 });
+  ok(r.status === 201 && r.data.batch.private === 1, '多人：建立私人批次（歷史資料）');
+  await call(ADMIN, 'scan/batches', 'POST', { id: pb, note: '歷史資料：乙.pdf', private: 1 });
+  const ia = (await call(ED, `scan/batches/${encodeURIComponent(pa)}/items`, 'POST', { front: await up(ED, 1) })).data.item;
+  ok(!!ia, '多人：自己的私人批次可以加入名片');
+  const lsE = (await call(ED, 'scan/batches')).data.batches.map(b => b.id), lsA = (await call(ADMIN, 'scan/batches')).data.batches.map(b => b.id);
+  ok(lsE.includes(pa) && !lsE.includes(pb), '多人：批次清單只看得到自己的歷史資料');
+  ok(lsA.includes(pb) && !lsA.includes(pa), '多人：別人（包括管理者）看不到我的歷史資料');
+  ok(!(await call(ADMIN, 'scan/batches?q=' + encodeURIComponent('HS甲'))).data.batches.length, '多人：用批號查詢也查不到別人的歷史資料');
+  ok((await call(ADMIN, 'scan/batches/' + encodeURIComponent(pa))).status === 404, '多人：不能開啟別人的歷史資料批次');
+  ok((await call(ADMIN, `scan/batches/${encodeURIComponent(pa)}/items`, 'POST', { front: await up(ADMIN, 2) })).status === 404, '多人：不能把名片加進別人的批次');
+  ok((await call(ADMIN, `scan/batches/${encodeURIComponent(pa)}`, 'PUT', { note: 'x' })).status === 404, '多人：不能改別人的批次');
+  ok((await call(ADMIN, `scan/batches/${encodeURIComponent(pa)}/clear`, 'POST', {})).status === 404, '多人：不能清空別人的歷史資料');
+  ok((await call(ADMIN, 'scan/items/' + ia.id, 'PUT', { data: { name: '亂改' } })).status === 404, '多人：不能改別人批次裡的暫存名片');
+  ok((await call(ADMIN, 'scan/items/' + ia.id + '/save', 'POST', { data: { name: 'x' } })).status === 404, '多人：不能存別人批次裡的暫存名片');
+  ok((await call(ADMIN, 'scan/pairs', 'POST', { batch_id: pa })).status === 404, '多人：不能替別人的批次產生手機配對');
+  r = await call(ED, `scan/batches/${encodeURIComponent(pa)}/clear`, 'POST', {});
+  ok(r.status === 200 && r.data.discarded === 1 && r.data.batchRemoved, '多人：自己清空自己的批次');
+  ok((await call(ADMIN, 'scan/batches')).data.batches.some(b => b.id === pb), '多人：我清空不影響別人的批次');
+  await call(ADMIN, `scan/batches/${encodeURIComponent(pb)}/clear`, 'POST', {});
+  // 一般掃描批次仍是共用的（同一批可多人一起處理）
+  const sb = 'SC共用-' + uniq; await call(ED, 'scan/batches', 'POST', { id: sb });
+  ok((await call(ADMIN, 'scan/batches')).data.batches.some(b => b.id === sb && !b.private), '多人：一般掃描批次維持共用');
+  // 共用資料：開啟後別人先改了，再存會被擋（不會蓋掉別人的修改）
+  const ck = 'co-' + uniq;
+  const sn = (await call(ED, 'contact-statuses')).data.statuses[0];
+  r = await call(ED, 'companies/' + ck, 'PUT', { name: '同時公司', note: '甲', _v: 0 });
+  const v1 = r.data.company.updated_at;
+  ok(r.status === 200, '同時修改：公司第一次儲存');
+  ok((await call(ADMIN, 'companies/' + ck, 'PUT', { note: '乙', _v: 0 })).status === 409, '同時修改：別人以「還沒有資料」的版本存檔被擋');
+  ok((await call(ADMIN, 'companies/' + ck, 'PUT', { note: '乙', _v: v1 })).status === 200, '同時修改：版本正確可存');
+  r = await call(ED, 'companies/' + ck, 'PUT', { note: '甲改', _v: v1 });
+  ok(r.status === 409 && /修改過/.test(r.data.error || ''), '同時修改：用舊版本存公司資料被擋並提示');
+  ok((await call(ED, 'companies')).data.companies.find(c => c.k === ck).note === '乙', '同時修改：別人的修改沒被蓋掉');
+  ok((await call(ED, 'contact-statuses/' + encodeURIComponent(sn.name), 'PUT', { note: '新說明', _was: { ...sn, note: '別的' } })).status === 409, '同時修改：聯絡狀態被別人改過時被擋');
+  ok((await call(ED, 'contact-statuses/' + encodeURIComponent(sn.name), 'PUT', { note: sn.note || '', _was: sn })).status === 200, '同時修改：聯絡狀態版本正確可存');
+  const tg = 'T同時' + uniq; await call(ED, 'tags', 'POST', { name: tg, note: '原說明' });
+  await call(ADMIN, 'tags/' + encodeURIComponent(tg), 'PUT', { note: '管理者改', _was_note: '原說明' });
+  ok((await call(ED, 'tags/' + encodeURIComponent(tg), 'PUT', { note: '我改', _was_note: '原說明' })).status === 409, '同時修改：標籤說明被別人改過時被擋');
+  await call(ED, 'tags/' + encodeURIComponent(tg), 'DELETE');
+}
+
 // ---- 清空資料庫（最後才做；做完從清空前備份還原）----
 {
   const before = (await call(ADMIN, 'wipe')).data;

@@ -289,7 +289,7 @@ function tagEdit(name){
     const to=nm[0];
     if(!x){ await api('tags',{method:'POST',body:{name:to,note}}); m.remove(); await loadTagDefs(); renderTagPage(); toast(`已新增標籤「${to}」`); return; }
     const other=to.toLowerCase()!==x.t.toLowerCase()&&tagRows().find(r=>r.t.toLowerCase()===to.toLowerCase());
-    const doIt=async()=>{ const r=await api('tags/'+encodeURIComponent(x.t),{method:'PUT',body:{name:to,note}}); m.remove(); await loadCards(false); await loadTagDefs(); renderTagPage();
+    const doIt=async()=>{ const r=await api('tags/'+encodeURIComponent(x.t),{method:'PUT',body:{name:to,note,_was_note:x.note||''}}); m.remove(); await loadCards(false); await loadTagDefs(); renderTagPage();
       toast(other?`已合併到「${other.t}」，更新 ${r.changed} 張名片`:to!==x.t?`已改名，更新 ${r.changed} 張名片`:'已儲存'); };
     if(other){ confirmBox(`「${other.t}」已經存在（${other.n} 張名片）。\n確定把「${x.t}」合併到「${other.t}」？合併後只剩一個標籤。`,()=>busy(null,doIt),'合併'); return; }
     await doIt();
