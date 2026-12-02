@@ -87,7 +87,12 @@ async function scanSelect(id){
     r.items.forEach(it=>{ thumbInfo[it.id]=thumbInfo[it.id]||{item:it,state:it.ocr?'done':''}; addThumb(it); });
     scanCount(r.items.length);
   }catch(e){ alertBox(e.message); }
-  scanRender();
+  scanRender(); scanMeta();
+}
+function scanMeta(){
+  const b=scanBatches.find(x=>x.id===scBatch);
+  $('#btnRenameBatch').classList.toggle('hidden',!scBatch);
+  $('#scanBatchMeta').innerHTML=b?batchPeopleHtml(b,true):'';
 }
 function scanCount(n){
   $('#scanCount').textContent=`（${n} 張）`;
@@ -217,9 +222,91 @@ $('#scanThumbs').addEventListener('click',async e=>{
 });
 $('#scanBatchSel').onchange=e=>scanSelect(e.target.value);
 $('#btnNewBatch').onclick=e=>busy(e.target,async()=>{
-  const r=await api('scan/batches',{method:'POST',body:{}});
-  await loadBatches(); fillBatchSelect($('#scanBatchSel'),r.batch.id); await scanSelect(r.batch.id); toast('新批號 '+r.batch.id);
+  const sug=(await api('scan/next-batch-id')).id;
+  batchDialog({title:'開始新批次',id:sug,note:'',ok:'建立批次',
+    hint:'已帶入系統建議的批號，可以直接使用，也可以改成自己的編號（最多 40 個字，不能有 / \\ # ? %）。',
+    async save(id,note){ const r=await api('scan/batches',{method:'POST',body:{id,note}});
+      await loadBatches(); fillBatchSelect($('#scanBatchSel'),r.batch.id); await scanSelect(r.batch.id); toast('新批號 '+r.batch.id); }});
 });
+$('#btnRenameBatch').onclick=()=>{ const b=scanBatches.find(x=>x.id===scBatch); if(b) renameBatch(b,async nb=>{ fillBatchSelect($('#scanBatchSel'),nb); await scanSelect(nb); }); };
+$('#btnBatchQuery').onclick=()=>batchQuery();
+$('#rvBatchQuery').onclick=()=>batchQuery();
+
+/* ---------- 批號對話框、修改批號、批次查詢 ---------- */
+function batchDialog(o){
+  const m=openModal(`<h2>${esc(o.title)}</h2><div class="body">
+    ${o.hint?`<p class="muted" style="margin-top:0">${esc(o.hint)}</p>`:''}
+    <div class="field"><label for="bdId">批號</label><input type="text" id="bdId" maxlength="40" value="${esc(o.id)}"></div>
+    <div class="field"><label for="bdNote">說明（選填）</label><input type="text" id="bdNote" maxlength="200" value="${esc(o.note||'')}" placeholder="例如：12/2 展覽、王經理交來的名片"></div>
+    <div class="err" id="bdErr"></div></div>
+    <div class="foot"><button class="btn" data-n>取消</button><button class="btn pri" data-y>${esc(o.ok)}</button></div>`,1);
+  const inp=m.querySelector('#bdId'); setTimeout(()=>inp.select(),40);
+  m.querySelector('[data-n]').onclick=()=>m.remove();
+  const go=async()=>{ const b=m.querySelector('[data-y]'); if(b.disabled) return; b.disabled=true; m.querySelector('#bdErr').textContent='';
+    try{ await o.save(inp.value.trim(),m.querySelector('#bdNote').value.trim()); m.remove(); }
+    catch(e){ m.querySelector('#bdErr').textContent=e.message; }
+    finally{ b.disabled=false; } };
+  m.querySelector('[data-y]').onclick=go;
+  m.querySelectorAll('input').forEach(i=>i.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); go(); } }));
+}
+function renameBatch(b,after){
+  batchDialog({title:'修改批號',id:b.id,note:b.note,ok:'儲存',hint:`目前批號：${b.id}。修改後，這一批的暫存名片和處理紀錄會一起改到新批號。`,
+    async save(id,note){
+      const r=await api('scan/batches/'+encodeURIComponent(b.id),{method:'PUT',body:{id,note}});
+      if(lsGet(LAST_BATCH_KEY)===b.id) lsSet(LAST_BATCH_KEY,r.batch.id);
+      if(scBatch===b.id) scBatch=r.batch.id;
+      if(rvBatch===b.id) rvBatch=r.batch.id;
+      await loadBatches(); toast(r.batch.id!==b.id?'批號已改為 '+r.batch.id:'已儲存');
+      if(after) await after(r.batch.id);
+    }});
+}
+const PEOPLE_KIND={create:'建立',scan:'拍攝上傳',edit:'修改',save:'存檔',discard:'捨棄',rename:'改批號'};
+const pName=p=>p.display||p.email;
+function batchPeopleHtml(b,short){
+  const by={}; (b.people||[]).forEach(p=>{ (by[p.email]||=( {name:pName(p),email:p.email,k:[]} )).k.push(p); });
+  const creator=(b.people||[]).find(p=>p.kind==='create');
+  const list=Object.values(by).map(x=>`<span class="pp" title="${esc(x.email)}"><b>${esc(x.name)}</b> ${x.k.map(p=>esc(PEOPLE_KIND[p.kind]||p.kind)+(p.n>1&&p.kind!=='create'?' '+p.n:'')).join('、')}</span>`).join(short?'　':'<br>');
+  if(short) return `建立：${esc(creator?pName(creator):b.created_by||'—')}　${esc(fmtTime(b.created_at))}${b.note?'　說明：'+esc(b.note):''}${list?'<br>處理人員：'+list:''}`;
+  return list||'<span class="muted">—</span>';
+}
+function batchQuery(){
+  const m=openModal(`<h2>批次查詢</h2><div class="body">
+    <form class="bq-form" id="bqForm" autocomplete="off">
+      <div><label for="bqQ">批號</label><input type="search" id="bqQ" placeholder="輸入批號的任一段"></div>
+      <div><label for="bqP">處理人員</label><input type="search" id="bqP" placeholder="姓名、帳號或 Email"></div>
+      <div><label for="bqFrom">日期</label><div class="range"><input type="date" id="bqFrom"><span>～</span><input type="date" id="bqTo"></div></div>
+      <div class="bq-btns"><button class="btn pri" type="submit">查詢</button> <button class="btn" type="button" data-clear>清除</button></div>
+    </form>
+    <div class="stat" id="bqStat" style="margin:8px 0"></div>
+    <div class="tbl-wrap"><table><thead><tr><th class="nosort">批號</th><th class="nosort">建立</th><th class="nosort">處理人員</th><th class="nosort">張數</th><th class="nosort hide-m">最後處理</th><th class="nosort">操作</th></tr></thead><tbody id="bqBody"></tbody></table></div>
+    </div><div class="foot"><button class="btn pri" data-x>關閉</button></div>`);
+  m.querySelector('.modal').classList.add('wide');
+  m.querySelector('[data-x]').onclick=()=>m.remove();
+  let rows=[];
+  const run=async()=>{
+    const qs=new URLSearchParams(); [['q','#bqQ'],['person','#bqP'],['from','#bqFrom'],['to','#bqTo']].forEach(([k,s])=>{ const v=m.querySelector(s).value.trim(); if(v) qs.set(k,v); });
+    m.querySelector('#bqStat').textContent='查詢中…';
+    try{ rows=(await api('scan/batches'+(qs.toString()?'?'+qs:''))).batches; }catch(e){ m.querySelector('#bqStat').textContent=e.message; return; }
+    m.querySelector('#bqStat').textContent=`共 ${rows.length} 個批次`+(rows.length>=500?'（只顯示最近 500 個，請加條件縮小範圍）':'');
+    m.querySelector('#bqBody').innerHTML=rows.map((b,i)=>{ const cr=(b.people||[]).find(p=>p.kind==='create');
+      return `<tr><td class="nw"><b>${esc(b.id)}</b>${b.note?`<br><span class="muted">${esc(b.note)}</span>`:''}</td>
+      <td class="nw">${esc(cr?pName(cr):b.created_by||'—')}<br><span class="muted">${esc(fmtTime(b.created_at))}</span></td>
+      <td>${batchPeopleHtml(b)}</td>
+      <td class="nw">${b.total} 張${b.pending?`<br><span class="muted">待修改 ${b.pending}</span>`:''}${b.saved?`<br><span class="muted">已存檔 ${b.saved}</span>`:''}</td>
+      <td class="muted hide-m nw">${esc(fmtTime(b.last_at))}</td>
+      <td class="actions nw"><button class="btn sm pri" data-open="${i}">開啟</button> <button class="btn sm" data-ren="${i}">修改批號</button></td></tr>`; }).join('')
+      ||'<tr><td colspan="6" class="muted" style="text-align:center;padding:20px">沒有符合的批次</td></tr>';
+  };
+  m.querySelector('#bqForm').addEventListener('submit',e=>{ e.preventDefault(); run(); });
+  m.querySelector('[data-clear]').onclick=()=>{ m.querySelector('#bqForm').reset(); run(); };
+  m.querySelector('#bqBody').addEventListener('click',e=>{
+    const t=e.target.closest('[data-open],[data-ren]'); if(!t) return;
+    const b=rows[+(t.dataset.open??t.dataset.ren)]; if(!b) return;
+    if(t.dataset.open!==undefined){ m.remove(); lsSet(LAST_BATCH_KEY,b.id); switchTab('review/'+b.id); }
+    else renameBatch(b,async nb=>{ await run(); if(curTab==='scan'){ fillBatchSelect($('#scanBatchSel'),scBatch); scanMeta(); } if(curTab==='review'){ fillBatchSelect($('#rvBatchSel'),rvBatch); } });
+  });
+  run();
+}
 $('#btnGoReview').onclick=()=>{ if(scBatch) lsSet(LAST_BATCH_KEY,scBatch); switchTab('review/'+scBatch); };
 
 /* ---- 相機：自己把影像畫成橫式預覽（不依賴瀏覽器的 object-fit，iPhone 直拿也一樣），拍下的範圍＝預覽範圍 ---- */

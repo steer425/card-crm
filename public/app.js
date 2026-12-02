@@ -37,7 +37,7 @@ const ACTION_NAMES = {card_create:'新增名片',card_update:'修改名片',card
   user_apply:'申請帳號',user_approve:'核准帳號',user_reject:'拒絕申請',user_disable:'停用帳號',user_reset:'改回待審',user_update:'修改帳號',
   user_delete:'刪除帳號',user_add:'加入帳號',user_bootstrap_admin:'初始管理員',backup_create:'手動備份',backup_download:'下載備份',backup_restore:'還原備份',
   card_image:'更換名片圖片/照片',scan_batch_create:'建立掃描批號',scan_item_discard:'捨棄暫存名片',
-  login:'登入',login_fail:'登入失敗',password_change:'設定/修改密碼',password_reset:'重設密碼'};
+  login:'登入',login_fail:'登入失敗',password_change:'設定/修改密碼',password_reset:'重設密碼',scan_batch_rename:'修改批號'};
 
 /* ---------- 工具 ---------- */
 const $=s=>document.querySelector(s);

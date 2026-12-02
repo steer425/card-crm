@@ -217,6 +217,41 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
   r = await call(ED, 'scan/batches');
   const bl = r.data.batches.find(b => b.id === bid);
   ok(bl.total === 1 && bl.saved === 1 && bl.pending === 0, '批號統計正確（捨棄的不算）');
+  // 自行輸入批號、修改批號、處理人員紀錄與查詢
+  const myB = '展覽A-' + uniq;
+  ok((await call(ED, 'scan/batches', 'POST', { id: 'a/b' })).status === 400, '批號含 / 被拒');
+  r = await call(ED, 'scan/batches', 'POST', { id: myB, note: '測試展覽' });
+  ok(r.status === 201 && r.data.batch.id === myB, '自行輸入批號 ' + myB);
+  ok((await call(ADMIN, 'scan/batches', 'POST', { id: myB })).status === 409, '批號重複被拒');
+  ok(/^\d{8}-\d{2}$/.test((await call(ED, 'scan/next-batch-id')).data.id), '系統建議批號');
+  r = await call(ED, `scan/batches/${encodeURIComponent(myB)}/items`, 'POST', { front: (await up(ED, jpeg())).data.id });
+  const itX = r.data.item;
+  await call(ADMIN, 'scan/items/' + itX.id, 'PUT', { data: { company: '甲公司' + uniq } });
+  const newB = myB + '-改';
+  ok((await call(ED, `scan/batches/${encodeURIComponent(myB)}`, 'PUT', { id: bid })).status === 409, '改成已存在的批號被拒');
+  r = await call(ED, `scan/batches/${encodeURIComponent(myB)}`, 'PUT', { id: newB });
+  ok(r.status === 200 && r.data.batch.id === newB, '修改批號');
+  r = await call(ED, 'scan/batches/' + encodeURIComponent(newB));
+  ok(r.data.items.length === 1 && r.data.items[0].id === itX.id && r.data.items[0].batch_id === newB, '修改批號後暫存名片跟著搬過去');
+  ok((await call(ED, 'scan/batches/' + encodeURIComponent(myB))).status === 404, '舊批號已不存在');
+  r = await call(ED, 'scan/batches?q=' + encodeURIComponent('A-' + uniq));
+  const fb = r.data.batches.find(b => b.id === newB);
+  ok(r.data.batches.length === 1 && fb, '依批號查詢');
+  const kinds = fb.people.map(p => p.email + ':' + p.kind + ':' + p.n).sort().join(',');
+  ok(fb.people.some(p => p.email === ED && p.kind === 'create') && fb.people.some(p => p.email === ED && p.kind === 'scan')
+    && fb.people.some(p => p.email === ADMIN && p.kind === 'edit') && fb.people.some(p => p.email === ED && p.kind === 'rename'), '處理人員紀錄：' + kinds);
+  ok(fb.people.find(p => p.email === ED && p.kind === 'create').display === '編輯測試', '處理人員顯示姓名');
+  r = await call(ED, 'scan/batches?person=' + encodeURIComponent('編輯測試'));
+  ok(r.data.batches.some(b => b.id === newB) && r.data.batches.some(b => b.id === bid), '依處理人員姓名查詢');
+  r = await call(ED, 'scan/batches?person=' + encodeURIComponent('nobody-' + uniq));
+  ok(r.data.batches.length === 0, '查無此人員');
+  const td = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+  r = await call(ED, `scan/batches?from=${td}&to=${td}&q=${encodeURIComponent(uniq)}`);
+  ok(r.data.batches.some(b => b.id === newB), '依日期查詢');
+  r = await call(ED, `scan/batches?from=2001-01-01&to=2001-01-02&q=${encodeURIComponent(uniq)}`);
+  ok(r.data.batches.length === 0, '日期範圍外查不到');
+  r = await call(ED, 'scan/batches');
+  ok(r.data.batches.find(b => b.id === bid).people.some(p => p.kind === 'save' && p.email === ED), '存檔人員有紀錄');
   r = await call(ADMIN, 'images/stats');
   ok(r.status === 200 && r.data.count >= 2 && typeof r.data.bytes === 'number', `圖片空間統計（${r.data.count} 張，獨立資料庫 ${r.data.separateDb}）`);
 }
