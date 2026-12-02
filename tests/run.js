@@ -218,7 +218,7 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
   const bl = r.data.batches.find(b => b.id === bid);
   ok(bl.total === 1 && bl.saved === 1 && bl.pending === 0, '批號統計正確（捨棄的不算）');
   r = await call(ADMIN, 'images/stats');
-  ok(r.status === 200 && r.data.count >= 2 && r.data.separateDb === true, `圖片空間統計（${r.data.count} 張，獨立資料庫 ${r.data.separateDb}）`);
+  ok(r.status === 200 && r.data.count >= 2 && typeof r.data.bytes === 'number', `圖片空間統計（${r.data.count} 張，獨立資料庫 ${r.data.separateDb}）`);
 }
 
 // ---- 停用 ----

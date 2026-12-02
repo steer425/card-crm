@@ -6,7 +6,7 @@ FutureMed Custom Relationship Management：名片客戶管理雲端版。目前�
 - 後端：Cloudflare Workers（`src/worker.js`：`/api/*` → `lib/api.js`，其餘由 `public/` 靜態資源提供），設定在 `wrangler.jsonc`
 - 資料庫：Cloudflare D1（SQLite），資料表第一次被呼叫時自動建立
 - 登入：Cloudflare Access（Email 驗證碼或 Google），後端驗證 Access JWT 簽章
-- 名片圖片：另一個 D1 資料庫 `card-crm-images`（綁定 `IMG`，部署時自動建立）；瀏覽器先壓縮成 JPEG（名片長邊 1400px、照片 1000px）再上傳
+- 名片圖片：存在同一個 D1 的 `images` 資料表（程式也支援另加綁定 `IMG` 分到第二個資料庫）；瀏覽器先壓縮成 JPEG（名片長邊 1400px、照片 1000px）再上傳
 - 文字辨識：瀏覽器內 Tesseract.js（繁中＋英文），不經過第三方辨識服務
 
 全部使用 Cloudflare 免費額度，不需付費。
@@ -29,7 +29,7 @@ FutureMed Custom Relationship Management：名片客戶管理雲端版。目前�
 | 設定位置 | 名稱 | 值 |
 | --- | --- | --- |
 | `wrangler.jsonc` | D1 資料庫 | 綁定名稱 `DB`、資料庫名稱 `card-crm`（部署時自動建立或沿用同名資料庫） |
-| `wrangler.jsonc` | D1 圖片資料庫 | 綁定名稱 `IMG`、資料庫名稱 `card-crm-images`（同上，自動建立）。免費方案每個資料庫上限 500MB，約可放 1,000～1,500 張名片的正反面 |
+| （選用）`wrangler.jsonc` | D1 圖片資料庫 | 目前圖片存在 `DB` 的 `images` 資料表。免費方案每個資料庫上限 500MB，約可放 1,000 張名片的正反面；不夠時可加綁定 `IMG` 指向第二個資料庫（舊圖片需搬移） |
 | Worker → 設定 → 變數和祕密 | `ADMIN_EMAILS` | 初始管理員 Email（多個用逗號分隔） |
 | 同上 | `ACCESS_TEAM_DOMAIN` | `https://<團隊名稱>.cloudflareaccess.com` |
 | 同上 | `ACCESS_AUD` | Access 應用程式的 Application Audience (AUD) Tag |

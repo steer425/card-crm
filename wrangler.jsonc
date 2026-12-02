@@ -7,9 +7,8 @@
   // 保留在 Cloudflare 後台設定的 ADMIN_EMAILS、ACCESS_TEAM_DOMAIN、ACCESS_AUD，部署時不覆蓋
   "keep_vars": true,
   "d1_databases": [
-    { "binding": "DB", "database_name": "card-crm" },
-    // 名片圖片另存一個資料庫（部署時自動建立），不佔用名片主資料庫的空間
-    { "binding": "IMG", "database_name": "card-crm-images" }
+    // 名片圖片也存在這個資料庫（images 資料表）。程式支援另加綁定 IMG 把圖片分到第二個資料庫，空間不夠時再啟用。
+    { "binding": "DB", "database_name": "card-crm" }
   ],
   "observability": { "enabled": true }
 }
