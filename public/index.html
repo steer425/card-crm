@@ -403,11 +403,13 @@
         <p class="muted mc-intro">拍下或上傳你的名片（正面、背面），系統會用 AI 辨識欄位並填入下方表單；確認或修改後按「儲存到我的名片」。原本已有資料的欄位不會被蓋掉，會在欄位下方顯示辨識結果讓你選擇是否使用。</p>
         <div class="toolbar">
           <button type="button" class="btn pri" id="msCam">📷 開啟相機</button>
+          <button type="button" class="btn" id="msPhone" title="在電腦上顯示 QR code，用手機掃描後就能用手機相機拍正面與背面">📱 用手機拍</button>
           <label class="btn" for="msFile" style="margin:0">上傳照片</label>
           <input type="file" id="msFile" accept="image/jpeg,image/png,image/webp" multiple class="hidden">
           <button type="button" class="btn" id="msRerun" disabled>重新辨識</button>
           <span class="muted">一次可選兩張（第一張正面、第二張背面）</span>
         </div>
+        <div id="msPairBar" class="hidden"></div>
         <div class="add-sides" id="msSides"></div>
         <div id="msProg" class="progress hidden"><div></div><span></span></div>
       </div>

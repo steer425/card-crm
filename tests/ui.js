@@ -68,6 +68,8 @@ for (const [label, opt] of [['電腦 1024', { viewport: { width: 1024, height: 7
     ok(await p.isVisible('#shortcuts #btnShortcuts'), `${label}｜標題區有捷徑管理`);
     await p.click('#sideNav button[data-tab=add]'); await p.waitForTimeout(300);
     ok(await p.isVisible('#btnAddPhone'), `${label}｜新增客戶：有「用手機拍」（QR code）`);
+    await p.click('#sideNav button[data-tab=myscan]'); await p.waitForTimeout(300);
+    ok(await p.isVisible('#msPhone'), `${label}｜我的名片 名片掃描：有「用手機拍」（QR code）`);
   }
   await ctx.close();
 }

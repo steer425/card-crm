@@ -54,7 +54,7 @@ function msRender(){
       <div class="add-side-btns"><button type="button" class="btn sm" data-mspick>${s?'換照片':'上傳'}</button>${s?'<button type="button" class="btn sm" data-msrot>旋轉 ↻</button><button type="button" class="btn sm danger" data-msclr>移除</button>':''}</div></figure>`; }).join('');
   $('#msRerun').disabled=!msSides.front&&!msSides.back;
 }
-function msSet(k,cv){ msSides[k]={cv,url:cv.toDataURL('image/jpeg',0.7)}; msRender(); }
+function msSet(k,cv,id){ msSides[k]={cv,url:cv.toDataURL('image/jpeg',0.7),id:id||''}; msRender(); }
 function msPick(k){ const i=$('#msFile'); i.dataset.side=k||''; i.multiple=!k; i.click(); }
 $('#msFile').onchange=async e=>{
   const files=[...e.target.files], want=e.target.dataset.side||''; e.target.value='';
@@ -91,11 +91,90 @@ $('#msCam').onclick=async()=>{
   };
   await start();
 };
+/* ---------- 📱 用手機拍（與掃描暫存、新增客戶相同：電腦顯示 QR code，手機免登入拍正反面傳回來） ----------
+   照片先放在自己的私人批次「我的名片：手機拍照」（別人看不到，rules.md §8），載入後存檔或清除時從暫存移除。 */
+let msPair=null, msItem=null;   // msPair：{id,token,url,batch,n,last_seen,timer,seen:Set}；msItem：目前載入的手機暫存名片
+function msPairStatus(){ if(!msPair) return ''; const on=msPair.last_seen&&Date.now()-msPair.last_seen<60e3;
+  return (msPair.last_seen?(on?'✓ 手機已連線':'手機已暫時離線'):'等待手機掃描 QR code…')+(msPair.n?`，已從手機傳來 ${msPair.n} 張`:''); }
+function msPairRender(){
+  const bar=$('#msPairBar'); if(!msPair){ bar.className='hidden'; bar.innerHTML=''; return; }
+  const on=msPair.last_seen&&Date.now()-msPair.last_seen<60e3;
+  bar.className='pair-bar'+(on?' on':'');
+  bar.innerHTML=`<span>📱 ${esc(msPairStatus())}</span><span class="spacer"></span><button type="button" class="btn sm" data-msqr>顯示 QR code</button><button type="button" class="btn sm danger" data-msend>中斷手機連線</button>`;
+  const st=document.querySelector('.modal-bg[data-ms-qr] [data-st]'); if(st) st.textContent=msPairStatus();
+}
+function msPairQr(){
+  const m=openModal(`<h2>用手機拍我的名片</h2><div class="body pair-qr">
+    <p>請用手機相機掃描下面的 QR code，在手機上拍<b>正面</b>（和<b>背面</b>）後按「上傳這張」，照片會自動出現在「名片掃描」並辨識文字。</p>
+    <div class="qr">${qrSvg(msPair.url)}</div><p class="pair-st" data-st>${esc(msPairStatus())}</p>
+    <p class="muted">手機不用登入。這個連結 2 小時內有效，照片只會傳到你自己的「名片掃描」（別人看不到）；不用時請按「中斷手機連線」。<br>掃不到時，也可以把連結傳到手機開啟：<br><input readonly value="${esc(msPair.url)}" data-url onclick="this.select()"></p>
+  </div><div class="foot"><button class="btn danger" data-end>中斷手機連線</button><span class="spacer"></span><button class="btn" data-copy>複製連結</button><button class="btn pri" data-x>好，關閉</button></div>`,1);
+  m.dataset.msQr='1';
+  m.querySelector('[data-x]').onclick=()=>m.remove();
+  m.querySelector('[data-end]').onclick=()=>{ m.remove(); msPairEnd(); toast('已中斷手機連線'); };
+  m.querySelector('[data-copy]').onclick=async()=>{ try{ await navigator.clipboard.writeText(msPair.url); toast('已複製連結'); }catch(e){ m.querySelector('[data-url]').select(); } };
+}
+async function msPairStart(){
+  if(!msPair){
+    const batch=(await api('my-card/phone-batch',{method:'POST',body:{}})).batch_id;
+    const r=await api('scan/pairs',{method:'POST',body:{batch_id:batch}});
+    // 之前傳來但還沒處理的，先記下來不自動載入（避免載入舊照片）；需要時重新拍即可
+    const cur=(await api('scan/batches/'+encodeURIComponent(batch))).items.filter(i=>i.status==='pending');
+    msPair={id:r.id,token:r.token,url:pairUrl(r.token),batch,n:0,last_seen:0,timer:0,seen:new Set(cur.map(i=>i.id))};
+    cur.forEach(i=>{ if(!msItem||i.id!==msItem.id) api('scan/items/'+encodeURIComponent(i.id),{method:'DELETE'}).catch(()=>{}); });
+    msPairPoll();
+  }
+  msPairRender(); msPairQr();
+}
+async function msPairPoll(){
+  if(!msPair) return; clearTimeout(msPair.timer); const me_=msPair;
+  if(!document.hidden){
+    try{
+      const s=await api('scan/pairs/'+encodeURIComponent(me_.id)); if(msPair!==me_) return;
+      me_.last_seen=s.last_seen;
+      if(!s.active){ msPairEnd(); toast('手機連線已結束（連結過期或已中斷）'); return; }
+      if(s.n!==me_.n){ me_.n=s.n; await msPairPull(); }
+    }catch(e){ if(e.status===404){ msPairEnd(); return; } }
+  }
+  if(msPair===me_){ msPairRender(); me_.timer=setTimeout(msPairPoll,3000); }
+}
+// 手機傳來新的一張：載入正反面並辨識（只取最新的一張）
+async function msPairPull(){
+  const r=await api('scan/batches/'+encodeURIComponent(msPair.batch));
+  const fresh=r.items.filter(i=>i.status==='pending'&&!msPair.seen.has(i.id)); if(!fresh.length) return;
+  fresh.forEach(i=>msPair.seen.add(i.id));
+  const it=fresh[fresh.length-1];
+  beep(); toast('手機傳來名片照片');
+  const q=document.querySelector('.modal-bg[data-ms-qr]'); if(q) q.remove();
+  if(curTab!=='myscan') switchTab('myscan');
+  if(msItem&&msItem.id!==it.id) api('scan/items/'+encodeURIComponent(msItem.id),{method:'DELETE'}).catch(()=>{});
+  msItem=it; msSides={front:null,back:null};
+  try{
+    for(const [k,id] of [['front',it.front],['back',it.back]]) if(id){
+      const img=await new Promise((ok,no)=>{ const im=new Image(); im.onload=()=>ok(im); im.onerror=()=>no(new Error('讀取手機照片失敗')); im.src=imgUrl(id); });
+      msSet(k,ImgFix.toCanvas(img),id);
+    }
+    await msRecognize();
+  }catch(x){ alertBox(x.message); }
+}
+function msPairEnd(){
+  if(!msPair) return; clearTimeout(msPair.timer); const id=msPair.id; msPair=null;
+  api('scan/pairs/'+encodeURIComponent(id),{method:'DELETE'}).catch(()=>{});
+  const q=document.querySelector('.modal-bg[data-ms-qr]'); if(q) q.remove();
+  msPairRender();
+}
+// 存檔或清除後：把已載入的手機暫存移除（圖片已存進我的名片的不會被刪掉）
+function msPhoneDone(){ if(msItem){ const id=msItem.id; msItem=null; api('scan/items/'+encodeURIComponent(id),{method:'DELETE'}).catch(()=>{}); } }
+$('#msPhone').onclick=e=>busy(e.target,msPairStart);
+$('#msPairBar').addEventListener('click',e=>{ if(e.target.closest('[data-msqr]')) msPairQr(); if(e.target.closest('[data-msend]')){ msPairEnd(); toast('已中斷手機連線'); } });
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&msPair) msPairPoll(); });
+if(isPhoneDevice()) $('#msPhone').classList.add('hidden');
+
 $('#msSides').addEventListener('click',e=>{
   const b=e.target.closest('button'); if(!b) return;
   const k=b.closest('.add-side').dataset.side, s=msSides[k];
   if(b.dataset.mspick!==undefined) msPick(k);
-  if(b.dataset.msrot!==undefined&&s){ msSet(k,ImgFix.rotateCanvas(s.cv,90)); msRecognize(); }
+  if(b.dataset.msrot!==undefined&&s){ msSet(k,ImgFix.rotateCanvas(s.cv,90)); msRecognize(); }   // 旋轉後重新上傳（不用手機原圖 id）
   if(b.dataset.msclr!==undefined){ msSides[k]=null; msRender(); }
 });
 $('#msRerun').onclick=e=>busy(e.target,msRecognize);
@@ -148,7 +227,7 @@ $('#msForm').addEventListener('click',e=>{
   const box=b.closest('[data-fk]'), el=box.querySelector('input,textarea'); el.value=b.dataset.use; el.classList.add('mc-new'); box.querySelector('.mc-hint').innerHTML='';
 });
 function msReset(){
-  msSides={front:null,back:null}; msRender(); $('#msErr').textContent='';
+  msSides={front:null,back:null}; msRender(); msPhoneDone(); $('#msErr').textContent='';
   $('#msGrid').innerHTML=mcFormHtml(mc?mc.data:{});
 }
 $('#msClear').onclick=msReset;
@@ -158,9 +237,9 @@ $('#msForm').addEventListener('submit',e=>{
     const d=mcReadForm($('#msForm')), er=$('#msErr'), err=mcCheck(d); if(err){ er.textContent=err; return; }
     er.textContent='';
     const images={};
-    for(const [k,slot] of [['front','img_front'],['back','img_back']]) if(msSides[k]) images[slot]=await mcUploadImage(msSides[k].cv);
+    for(const [k,slot] of [['front','img_front'],['back','img_back']]) if(msSides[k]) images[slot]=msSides[k].id||await mcUploadImage(msSides[k].cv);
     await mcSave({data:d,images});
-    msSides={front:null,back:null}; msRender();
+    msSides={front:null,back:null}; msRender(); msPhoneDone();
     toast('已儲存到我的名片'+(images.img_front?'（含名片影像）':''));
     meDirty=false; switchTab('myedit');
   });

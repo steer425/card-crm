@@ -823,6 +823,38 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
   ok(uris.length && uris.every(u => /"uri":"(https:|tel:)/.test(u)), 'LINE 名片：按鈕連結都是 LINE 接受的格式（https、tel）');
   ok(JSON.stringify(fx).includes('tel:0912345678') && JSON.stringify(fx).includes('tel:0212345678,12') && !JSON.stringify(fx).includes('google.com/maps'), 'LINE 名片：電話含分機、關掉的按鈕不會出現');
   ok(K.FIELDS.map(f => f.k).sort().join() === [...MY_KEYS_ALL].sort().join(), '前端欄位與伺服器欄位一致');
+  // 📱 用手機拍（我的名片）：任何角色都能用，但只能用在自己的「我的名片：手機拍照」批次
+  {
+    const pcall = async (tok, path, method = 'GET', body, raw) => {
+      const headers = { 'X-CRM': '1', 'X-Pair': tok };
+      if (raw) headers['Content-Type'] = 'image/jpeg'; else if (body !== undefined) headers['Content-Type'] = 'application/json';
+      const res = await fetch(BASE + '/api/pair' + path, { method, headers, body: raw || (body !== undefined ? JSON.stringify(body) : undefined) });
+      return { status: res.status, data: await res.json().catch(() => null) };
+    };
+    let b = await call(VW, 'my-card/phone-batch', 'POST', {});
+    ok(b.status === 200 && b.data.batch_id, '名片掃描手機拍：檢視者取得自己的手機拍照批次');
+    ok((await call(VW, 'my-card/phone-batch', 'POST', {})).data.batch_id === b.data.batch_id, '名片掃描手機拍：同一人只有一個批次');
+    const mb = b.data.batch_id;
+    ok((await call(ED, 'scan/batches/' + encodeURIComponent(mb))).status === 404, '名片掃描手機拍：別人看不到這個批次');
+    ok((await call(VW, 'scan/batches', 'POST', { note: '別的', private: 1 })).status === 403, '名片掃描手機拍：檢視者仍不能建立一般批次');
+    ok((await call(VW, 'scan/batches', 'GET')).status === 403, '名片掃描手機拍：檢視者仍不能看掃描暫存清單');
+    const pr = await call(VW, 'scan/pairs', 'POST', { batch_id: mb });
+    ok(pr.status === 201 && pr.data.token, '名片掃描手機拍：檢視者可產生 QR code 連結');
+    const tok = pr.data.token;
+    ok((await pcall(tok, '')).status === 200, '名片掃描手機拍：手機免登入連線');
+    const f = await pcall(tok, '/images', 'POST', undefined, jpeg(9));
+    ok(f.status === 201, '名片掃描手機拍：手機上傳正面');
+    const it = await pcall(tok, '/items', 'POST', { front: f.data.id });
+    ok(it.status === 201, '名片掃描手機拍：手機送出名片');
+    ok((await call(VW, 'scan/pairs/' + pr.data.id)).data.n === 1, '名片掃描手機拍：電腦看到傳來 1 張');
+    const items = (await call(VW, 'scan/batches/' + encodeURIComponent(mb))).data.items;
+    ok(items.length >= 1 && items.some(x => x.front === f.data.id), '名片掃描手機拍：電腦讀得到照片');
+    cur = (await call(VW, 'my-card')).data.card;
+    ok((await call(VW, 'my-card', 'PUT', { images: { img_front: f.data.id }, web: { show: {} }, _v: cur._v })).status === 200, '名片掃描手機拍：手機照片直接存進我的名片');
+    ok((await call(VW, 'scan/items/' + it.data.item.id, 'DELETE')).status === 200, '名片掃描手機拍：存檔後移除暫存');
+    ok((await pub(want, '/img/img_front')).status === 200, '名片掃描手機拍：移除暫存後名片圖片仍在');
+    ok((await call(VW, 'scan/pairs/' + pr.data.id, 'DELETE')).status === 200 && (await pcall(tok, '')).status === 401, '名片掃描手機拍：中斷後連結失效');
+  }
 }
 
 // ---- 停用 ----
