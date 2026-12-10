@@ -51,39 +51,63 @@
     try{ await call('/images/'+encodeURIComponent(r.id)+'/thumb',{method:'PUT',raw:s.thumb}); }catch(e){}
     return r.id;
   }
+  // 步驟：front 拍正面 → back 拍背面（可略過）→ done 確認後一次上傳。pending＝剛拍好、等使用者確認的那一張
+  let step='front', pending=null;
+  const NAME={front:'正面',back:'背面'};
   function render(){
-    for(const k of ['front','back']){
-      const box=document.querySelector(`.ph-side[data-side=${k}] .ph-prev`), s=sides[k];
-      box.innerHTML=s?`<img src="${s.url}" alt="">`:'<span>尚未拍攝</span>';
-      document.querySelector(`.ph-side[data-side=${k}] .ph-shoot`).firstChild.textContent=s?`📷 重拍${k==='front'?'正面':'背面'}`:`📷 拍${k==='front'?'正面':'背面'}`;
+    document.querySelectorAll('#phSteps li').forEach(li=>{ const st=li.dataset.st, order=['front','back','done'];
+      li.className=st===step?'on':order.indexOf(st)<order.indexOf(step)?'ok':''; });
+    const prev=$('#phPrev'), both=$('#phBoth'), btns=$('#phBtns');
+    const img=u=>u?`<img src="${u}" alt="">`:'<span>尚未拍攝</span>';
+    if(step==='done'){
+      $('#phQ').textContent='步驟 3／3：確認正面與背面，一次上傳';
+      prev.classList.add('hidden'); both.classList.remove('hidden');
+      both.innerHTML=['front','back'].map(k=>`<figure><figcaption>${NAME[k]}</figcaption><div class="ph-prev">${sides[k]?img(sides[k].url):'<span>沒有背面</span>'}</div>
+        <button class="btn" data-redo="${k}">重拍${NAME[k]}</button></figure>`).join('');
+      btns.innerHTML=`<button class="btn pri big" data-send ${busy?'disabled':''}>⬆ 上傳正面與背面</button>`;
+    } else {
+      prev.classList.remove('hidden'); both.classList.add('hidden');
+      const n=step==='front'?1:2, s=pending||sides[step];
+      $('#phQ').textContent=pending?`步驟 ${n}／3：系統已自動裁切${NAME[step]}，這張可以嗎？`:`步驟 ${n}／3：請拍名片${NAME[step]}`+(step==='back'?'（沒有背面可略過）':'');
+      prev.innerHTML=img(s&&s.url);
+      btns.innerHTML=pending?`<button class="btn big" data-shoot>↺ 重拍</button><button class="btn pri big" data-ok>✓ 使用這張</button>`
+        :`<button class="btn pri big" data-shoot>📷 拍${NAME[step]}</button>${step==='back'?'<button class="btn big" data-skip>沒有背面，略過</button>':''}`;
     }
-    $('#phSend').disabled=busy||!sides.front; $('#phReset').disabled=busy||(!sides.front&&!sides.back);
-    $('#phSend').textContent=sides.front&&!sides.back?'只有正面，上傳':'上傳這張';
     $('#phCount').textContent=sent?`這次已傳 ${sent} 張 ✓`:'';
   }
   function prog(p,t){ const b=$('#phProg'); if(p===null){ b.classList.add('hidden'); return; } b.classList.remove('hidden'); b.firstElementChild.style.width=Math.round(p*100)+'%'; b.lastElementChild.textContent=t; }
-  function clearSides(){ for(const k of ['front','back']){ if(sides[k]) URL.revokeObjectURL(sides[k].url); sides[k]=null; } }
-
-  document.querySelectorAll('.ph-side input[type=file]').forEach(inp=>inp.addEventListener('change',async()=>{
-    const f=inp.files&&inp.files[0]; inp.value=''; if(!f) return;
+  function clearSides(){ for(const k of ['front','back']){ if(sides[k]) URL.revokeObjectURL(sides[k].url); sides[k]=null; } if(pending){ URL.revokeObjectURL(pending.url); pending=null; } }
+  let redo='';   // 從確認畫面回去重拍某一面：拍好後直接回到確認畫面
+  $('#phFile').addEventListener('change',async()=>{
+    const inp=$('#phFile'), f=inp.files&&inp.files[0]; inp.value=''; if(!f) return;
     const bad=checkUpload([f],['image']); if(bad){ msg(bad,'warn'); return; }
-    const k=inp.closest('.ph-side').dataset.side;
-    try{ msg('處理照片中…'); const p=await prepare(f); if(sides[k]) URL.revokeObjectURL(sides[k].url); sides[k]={...p,url:URL.createObjectURL(p.blob)}; msg(''); }
+    try{ msg('自動裁切中…'); const p=await prepare(f); if(pending) URL.revokeObjectURL(pending.url); pending={...p,url:URL.createObjectURL(p.blob)}; msg(''); }
     catch(e){ msg(e.message,'warn'); }
     render();
-  }));
-  $('#phReset').onclick=()=>{ clearSides(); msg(''); render(); };
-  $('#phSend').onclick=async()=>{
+  });
+  $('#phBtns').addEventListener('click',async e=>{
+    const b=e.target.closest('button'); if(!b||busy) return;
+    if(b.dataset.shoot!==undefined){ $('#phFile').click(); return; }
+    if(b.dataset.ok!==undefined&&pending){
+      if(sides[step]) URL.revokeObjectURL(sides[step].url);
+      sides[step]=pending; pending=null;
+      step=redo||step==='back'?'done':'back'; redo=''; render(); return;
+    }
+    if(b.dataset.skip!==undefined){ if(sides.back) URL.revokeObjectURL(sides.back.url); sides.back=null; step='done'; redo=''; render(); return; }
+    if(b.dataset.send!==undefined) return send();
+  });
+  $('#phBoth').addEventListener('click',e=>{ const b=e.target.closest('[data-redo]'); if(!b||busy) return; step=b.dataset.redo; redo='done'; pending=null; render(); $('#phFile').click(); });
+  async function send(){
     if(busy||!sides.front) return; busy=true; render();
     try{
       prog(0.1,'上傳正面…'); const fr=await upSide(sides.front);
       let bk=''; if(sides.back){ prog(0.5,'上傳背面…'); bk=await upSide(sides.back); }
-      prog(0.85,'存進批次…'); const r=await call('/items',{method:'POST',body:{front:fr,back:bk}});
-      sent++; clearSides(); prog(null); msg(`第 ${r.item.seq} 張已傳到電腦 ✓ 可以拍下一張`,'ok');
+      prog(0.85,'傳到電腦…'); const r=await call('/items',{method:'POST',body:{front:fr,back:bk}});
+      sent++; clearSides(); step='front'; prog(null); msg(`第 ${r.item.seq} 張已傳到電腦 ✓ 可以拍下一張`,'ok');
       try{ navigator.vibrate&&navigator.vibrate(120); }catch(e){}
     }catch(e){ prog(null); if(e.status===401||e.status===403||e.status===404) fatal(e); else msg('上傳失敗：'+e.message+'（照片還在，可以再按一次上傳）','warn'); }
     busy=false; render();
-  };
+  }
 
   (async()=>{
     if(!token){ fatal(new Error('連結不完整，請用手機重新掃描電腦上的 QR code。')); return; }

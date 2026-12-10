@@ -68,29 +68,67 @@ $('#msFile').onchange=async e=>{
     await msRecognize();
   }catch(x){ alertBox(x.message); }
 };
-// 開啟相機（可選相機：內建鏡頭、USB 相機、用藍牙／手機連結的手機，rules.md §10）。先拍正面，再拍背面
+// 開啟相機（可選相機：內建鏡頭、USB 相機、用藍牙／手機連結的手機，rules.md §10）。
+// 步驟式拍攝（v1.18.3）：1 正面 → 自動裁切 → 確認或重拍；2 背面（可略過）→ 自動裁切 → 確認或重拍；3 確認後一次放進名片掃描並辨識
 $('#msCam').onclick=async()=>{
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ msPick(''); return; }
-  let st=null;
-  const m=openModal(`<h2>拍名片</h2><div class="body"><div class="toolbar"><select data-sel class="hidden" style="width:auto;max-width:100%"></select></div>
-    <video playsinline muted autoplay style="width:100%;max-height:60vh;background:#000;border-radius:8px"></video></div>
-    <div class="foot"><button class="btn" data-n>關閉</button><button class="btn pri" data-y>拍${!msSides.front?'正面':'背面'}</button></div>`);
+  let st=null, step='front', pending=null, redo=false;
+  const got={front:null,back:null}, NAME={front:'正面',back:'背面'};
+  const m=openModal(`<h2>拍名片</h2><div class="body">
+    <ol class="ph-steps" data-steps><li data-st="front">正面</li><li data-st="back">背面</li><li data-st="done">確認</li></ol>
+    <h3 class="ph-q" data-q></h3>
+    <div class="toolbar" data-camrow><select data-sel class="hidden" style="width:auto;max-width:100%"></select></div>
+    <video playsinline muted autoplay style="width:100%;max-height:55vh;background:#000;border-radius:8px"></video>
+    <div data-prev class="mc-wiz-prev hidden"></div></div>
+    <div class="foot" data-btns></div>`);
+  m.querySelector('.modal').classList.add('wide');
   const v=m.querySelector('video'), stop=()=>{ if(st) st.getTracks().forEach(t=>t.stop()); st=null; };
   const start=async()=>{ stop(); try{ st=await CamPick.open([1920,1080]); v.srcObject=st; await v.play(); CamPick.bind(m.querySelector('[data-sel]'),st,start); }
-    catch(e){ m.remove(); alertBox('無法開啟相機：'+(e.name==='NotAllowedError'?'請允許瀏覽器使用相機':e.message)+'\n也可以改用「上傳照片」。'); } };
+    catch(e){ m.remove(); alertBox('無法開啟相機：'+(e.name==='NotAllowedError'?'請允許瀏覽器使用相機':e.message)+'\n也可以改用「📱 用手機拍」或「上傳照片」。'); } };
   new MutationObserver((_,o)=>{ if(!m.isConnected){ stop(); o.disconnect(); } }).observe(m.parentNode,{childList:true});
-  m.querySelector('[data-n]').onclick=()=>m.remove();
-  m.querySelector('[data-y]').onclick=async()=>{
-    if(!v.videoWidth) return;
-    const c=document.createElement('canvas'); c.width=v.videoWidth; c.height=v.videoHeight; c.getContext('2d').drawImage(v,0,0);
-    let cv; try{ cv=ImgFix.autoCorrect(c).canvas; }catch(x){ cv=c; }
-    const k=!msSides.front?'front':'back'; msSet(k,cv);
-    if(k==='front'){ m.querySelector('[data-y]').textContent='拍背面'; toast('正面拍好了；有背面就再拍一張，沒有就按「關閉」'); }
-    else m.remove();
-    busy(null,msRecognize);
+  const img=c=>c?`<img src="${c.toDataURL('image/jpeg',0.7)}" alt="">`:'<span class="muted">沒有背面</span>';
+  const render=()=>{
+    const order=['front','back','done'];
+    m.querySelectorAll('[data-steps] li').forEach(li=>li.className=li.dataset.st===step?'on':order.indexOf(li.dataset.st)<order.indexOf(step)?'ok':'');
+    const live=step!=='done'&&!pending;
+    v.classList.toggle('hidden',!live); m.querySelector('[data-camrow]').classList.toggle('hidden',!live);
+    const pv=m.querySelector('[data-prev]'); pv.classList.toggle('hidden',live);
+    const q=m.querySelector('[data-q]'), b=m.querySelector('[data-btns]');
+    if(step==='done'){
+      q.textContent='步驟 3／3：確認正面與背面';
+      pv.className='mc-wiz-prev two'; pv.innerHTML=['front','back'].map(k=>`<figure><figcaption>${NAME[k]}</figcaption>${img(got[k])}<button class="btn sm" data-redo="${k}">重拍${NAME[k]}</button></figure>`).join('');
+      b.innerHTML='<button class="btn" data-n>取消</button><span class="spacer"></span><button class="btn pri" data-done>✓ 完成，開始辨識</button>';
+    } else if(pending){
+      q.textContent=`步驟 ${step==='front'?1:2}／3：系統已自動裁切${NAME[step]}，這張可以嗎？`;
+      pv.className='mc-wiz-prev'; pv.innerHTML=img(pending);
+      b.innerHTML='<button class="btn" data-n>取消</button><span class="spacer"></span><button class="btn" data-retake>↺ 重拍</button><button class="btn pri" data-ok>✓ 使用這張</button>';
+    } else {
+      q.textContent=`步驟 ${step==='front'?1:2}／3：請把名片${NAME[step]}放在鏡頭前，按「拍${NAME[step]}」`;
+      b.innerHTML=`<button class="btn" data-n>取消</button><span class="spacer"></span>${step==='back'?'<button class="btn" data-skip>沒有背面，略過</button>':''}<button class="btn pri" data-shot>📷 拍${NAME[step]}</button>`;
+    }
   };
-  await start();
+  m.addEventListener('click',e=>{
+    const t=e.target.closest('button'); if(!t) return;
+    if(t.dataset.n!==undefined) m.remove();
+    else if(t.dataset.shot!==undefined){
+      if(!v.videoWidth) return;
+      const c=document.createElement('canvas'); c.width=v.videoWidth; c.height=v.videoHeight; c.getContext('2d').drawImage(v,0,0);
+      try{ pending=ImgFix.autoCorrect(c).canvas; }catch(x){ pending=c; }
+      render();
+    }
+    else if(t.dataset.retake!==undefined){ pending=null; render(); }
+    else if(t.dataset.ok!==undefined){ got[step]=pending; pending=null; step=redo||step==='back'?'done':'back'; redo=false; render(); }
+    else if(t.dataset.skip!==undefined){ got.back=null; step='done'; redo=false; render(); }
+    else if(t.dataset.redo!==undefined){ step=t.dataset.redo; redo=true; pending=null; render(); }
+    else if(t.dataset.done!==undefined){
+      m.remove();
+      msSides={front:null,back:null}; msSet('front',got.front); if(got.back) msSet('back',got.back);
+      busy(null,msRecognize);
+    }
+  });
+  render(); await start();
 };
+
 /* ---------- 📱 用手機拍（與掃描暫存、新增客戶相同：電腦顯示 QR code，手機免登入拍正反面傳回來） ----------
    照片先放在自己的私人批次「我的名片：手機拍照」（別人看不到，rules.md §8），載入後存檔或清除時從暫存移除。 */
 let msPair=null, msItem=null;   // msPair：{id,token,url,batch,n,last_seen,timer,seen:Set}；msItem：目前載入的手機暫存名片

@@ -15,25 +15,18 @@
   <div id="phMsg" class="notice">連線中…</div>
   <div id="phWork" class="hidden">
     <div class="ph-info">批號：<b id="phBatch"></b><span class="muted" id="phBy"></span></div>
-    <div class="ph-sides">
-      <div class="ph-side" data-side="front">
-        <div class="ph-cap">正面<span class="ph-req">必拍</span></div>
-        <div class="ph-prev"><span>尚未拍攝</span></div>
-        <label class="btn pri big ph-shoot">📷 拍正面<input type="file" accept="image/*" capture="environment" hidden></label>
-      </div>
-      <div class="ph-side" data-side="back">
-        <div class="ph-cap">背面<span class="ph-opt">沒有可略過</span></div>
-        <div class="ph-prev"><span>尚未拍攝</span></div>
-        <label class="btn big ph-shoot">📷 拍背面<input type="file" accept="image/*" capture="environment" hidden></label>
-      </div>
-    </div>
-    <div class="ph-bar">
-      <button class="btn" id="phReset" disabled>重拍</button>
-      <button class="btn pri big" id="phSend" disabled>上傳這張</button>
+    <!-- 步驟式拍攝（v1.18.3，rules.md §10）：1 正面 → 裁切 → 確認或重拍；2 背面（可略過）→ 裁切 → 確認或重拍；3 確認後一次上傳正反面 -->
+    <ol class="ph-steps" id="phSteps"><li data-st="front">正面</li><li data-st="back">背面</li><li data-st="done">確認上傳</li></ol>
+    <div class="ph-wiz">
+      <h2 class="ph-q" id="phQ"></h2>
+      <div class="ph-prev big" id="phPrev"><span>尚未拍攝</span></div>
+      <div class="ph-both hidden" id="phBoth"></div>
+      <div class="ph-bar" id="phBtns"></div>
+      <input type="file" id="phFile" accept="image/*" capture="environment" hidden>
     </div>
     <div id="phProg" class="progress hidden"><div></div><span></span></div>
     <p class="ph-count" id="phCount"></p>
-    <p class="muted">拍好正面（和背面）後按「上傳這張」，照片會馬上傳到電腦（「掃描暫存」或「新增客戶」畫面），並在電腦上自動辨識文字。接著可以繼續拍下一張。</p>
+    <p class="muted">依步驟拍正面、背面，每拍一張系統會自動裁切，確認沒問題再進下一步；最後按「上傳正面與背面」一次傳到電腦，並在電腦上自動辨識文字。接著可以繼續拍下一張。</p>
   </div>
 </main>
 <script src="imgfix.js"></script>
