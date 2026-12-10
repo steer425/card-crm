@@ -1,2 +1,4 @@
 User-agent: *
+Allow: /share/
+Allow: /api/public/
 Disallow: /

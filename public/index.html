@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>名片客戶管理 CRM</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="mycard.css">
 </head>
 <body>
 
@@ -84,6 +85,11 @@
     <div class="side-g"><div class="side-h">名片</div>
       <button data-tab="cards" class="active"><i>📇</i><span>客戶名片</span></button>
       <button data-tab="add" id="navAdd"><i>➕</i><span>新增客戶</span></button></div>
+    <div class="side-g"><div class="side-h">我的名片</div>
+      <button data-tab="myscan" id="navMyScan"><i>📸</i><span>名片掃描</span></button>
+      <button data-tab="myedit" id="navMyEdit"><i>🪪</i><span>編輯名片</span></button>
+      <button data-tab="myline" id="navMyLine"><i>💬</i><span>LINE 名片</span></button>
+      <button data-tab="myweb" id="navMyWeb"><i>🌐</i><span>網頁名片</span></button></div>
     <div class="side-g"><div class="side-h">公司</div>
       <button data-tab="companies" id="navCompanies"><i>🏢</i><span>公司查詢</span></button>
       <button data-tab="favs" id="navFavs"><i>⭐</i><span>我的最愛</span></button>
@@ -99,7 +105,8 @@
     <div class="side-g"><div class="side-h">系統管理</div>
       <button data-tab="users" id="navUsers"><i>👥</i><span>帳號管理</span> <span class="badge hidden" id="pendingBadge"></span></button>
       <button data-tab="data" id="navData"><i>💾</i><span>資料與備份</span></button>
-      <button data-tab="audit" id="navAudit"><i>📜</i><span>操作紀錄</span></button></div>
+      <button data-tab="audit" id="navAudit"><i>📜</i><span>操作紀錄</span></button>
+      <button data-tab="mycards" id="navMyCards"><i>💳</i><span>名片方案管理</span> <span class="badge hidden" id="planBadge"></span></button></div>
   </aside>
 
   <main>
@@ -388,6 +395,96 @@
       <div class="toolbar"><span class="stat">最近 300 筆操作</span><span class="spacer"></span><button class="btn" id="btnAuditReload">重新整理</button></div>
       <div class="panel" id="auditList"></div>
     </div>
+    <!-- 我的名片（mycard.js）：每個帳號自己的名片。掃描、編輯、LINE 名片、網頁名片共用同一份資料 -->
+    <div id="tab-myscan" class="hidden">
+      <div class="panel pad mc-panel">
+        <h3 class="h">名片掃描：用自己的紙本名片建立「我的名片」</h3>
+        <p class="muted mc-intro">拍下或上傳你的名片（正面、背面），系統會用 AI 辨識欄位並填入下方表單；確認或修改後按「儲存到我的名片」。原本已有資料的欄位不會被蓋掉，會在欄位下方顯示辨識結果讓你選擇是否使用。</p>
+        <div class="toolbar">
+          <label class="btn pri" for="msFile" style="margin:0">📷 拍照或上傳名片</label>
+          <input type="file" id="msFile" accept="image/jpeg,image/png,image/webp" multiple class="hidden">
+          <button type="button" class="btn" id="msRerun" disabled>重新辨識</button>
+          <span class="muted">一次可選兩張（第一張正面、第二張背面）</span>
+        </div>
+        <div class="add-sides" id="msSides"></div>
+        <div id="msProg" class="progress hidden"><div></div><span></span></div>
+      </div>
+      <form class="panel pad mc-panel" id="msForm" autocomplete="off">
+        <div id="msGrid"></div>
+        <div class="err" id="msErr"></div>
+        <div class="toolbar mc-actions"><button type="submit" class="btn pri" id="msSave">儲存到我的名片</button><button type="button" class="btn" id="msClear">清除重來</button></div>
+      </form>
+    </div>
+    <div id="tab-myedit" class="hidden">
+      <div class="panel pad mc-panel">
+        <h3 class="h">專屬連結</h3>
+        <div id="meSlug"></div>
+      </div>
+      <div class="panel pad mc-panel">
+        <h3 class="h">照片</h3>
+        <div class="mc-imgs" id="meImgs"></div>
+      </div>
+      <form class="panel pad mc-panel" id="meForm" autocomplete="off">
+        <h3 class="h">名片內容 <span class="muted">（所有欄位都列出來，空白的可以補填）</span></h3>
+        <div id="meGrid"></div>
+        <div class="err" id="meErr"></div>
+        <div class="toolbar mc-actions"><button type="submit" class="btn pri" id="meSave">儲存</button><button type="button" class="btn" id="meLeave">離開</button><span class="muted" id="meState"></span></div>
+      </form>
+    </div>
+    <div id="tab-myline" class="hidden">
+      <div class="mc-split">
+        <div class="panel pad mc-panel">
+          <h3 class="h">LINE 名片（Flex Message）</h3>
+          <p class="muted mc-intro">用「我的名片」的內容產生 LINE 名片，在 LINE 裡選擇好友或群組傳送；對方點按鈕就能打電話、加 LINE、看網頁名片。只會顯示「網頁名片」勾選公開的欄位。</p>
+          <div id="mlNotice"></div>
+          <div class="mc-opt"><label>顏色</label><div class="mc-themes" id="mlTheme"></div></div>
+          <div class="mc-opt"><label for="mlHero">上方大圖</label><select id="mlHero"><option value="none">不放圖片</option><option value="photo">大頭照</option><option value="img_front">名片正面</option></select></div>
+          <div class="mc-opt"><label>按鈕</label><div class="checks" id="mlBtns"></div></div>
+          <div class="toolbar mc-actions">
+            <button type="button" class="btn pri" id="mlSave">儲存設定</button>
+            <button type="button" class="btn line" id="mlShare">在 LINE 分享名片</button>
+            <button type="button" class="btn" id="mlCopy">複製 Flex JSON</button>
+            <button type="button" class="btn" id="mlLink">用 LINE 傳網頁名片連結</button>
+          </div>
+        </div>
+        <div class="panel pad mc-panel mc-prev"><h3 class="h">預覽</h3><div class="fx-chat" id="mlPrev"></div></div>
+      </div>
+    </div>
+    <div id="tab-myweb" class="hidden">
+      <div class="mc-split">
+        <div class="panel pad mc-panel">
+          <h3 class="h">網頁名片</h3>
+          <div id="mwLink"></div>
+          <label class="mc-switch"><input type="checkbox" id="mwPub"> <b>公開我的網頁名片</b><span class="muted">（任何人拿到連結就能看到；不公開時連結會顯示「找不到」）</span></label>
+          <div class="mc-opt"><label>顏色</label><div class="mc-themes" id="mwTheme"></div></div>
+          <div class="mc-opt"><label><input type="checkbox" id="mwQr"> 顯示 QR code</label></div>
+          <div class="mc-opt"><label>要公開的欄位 <span class="muted">（取消勾選的欄位不會出現在網頁名片與 LINE 名片）</span></label><div class="checks mc-show" id="mwShow"></div></div>
+          <div class="toolbar mc-actions">
+            <button type="button" class="btn pri" id="mwSave">儲存</button>
+            <button type="button" class="btn" id="mwEdit">編輯名片內容</button>
+            <a class="btn" id="mwOpen" target="_blank" rel="noopener">開啟網頁名片</a>
+            <button type="button" class="btn" id="mwQrBtn">顯示 QR code</button>
+          </div>
+        </div>
+        <div class="panel pad mc-panel mc-prev"><h3 class="h">預覽</h3><div class="wc-frame" id="mwPrev"></div></div>
+      </div>
+    </div>
+    <div id="tab-mycards" class="hidden">
+      <form class="panel pad mc-panel" id="mpSet" autocomplete="off">
+        <h3 class="h">設定</h3>
+        <div class="grid">
+          <div><label for="mpLiff">LINE LIFF ID</label><input type="text" id="mpLiff" placeholder="例如 1234567890-AbCdEfGh" maxlength="100"></div>
+          <div class="span2"><label for="mpNote">收費說明（顯示給使用者看，例如價格、匯款帳號、聯絡方式）</label><textarea id="mpNote" rows="3" maxlength="1000"></textarea></div>
+        </div>
+        <details class="mc-help"><summary>LIFF ID 怎麼取得？</summary><ol>
+          <li>到 LINE Developers（developers.line.biz）登入，建立 Provider，再建立一個「LINE Login」channel。</li>
+          <li>在 channel 的「LIFF」分頁按 Add：Size 選 Full；Endpoint URL 填 <code id="mpEndpoint"></code>；Scopes 勾 profile；並把「Share target picker」設為 On。</li>
+          <li>建立後把 LIFF ID（像 1234567890-AbCdEfGh）貼到上面，按「儲存設定」。channel 要發布（Published）後，其他人才能使用。</li></ol></details>
+        <div class="err" id="mpErr"></div>
+        <div class="toolbar mc-actions"><button type="submit" class="btn pri">儲存設定</button></div>
+      </form>
+      <div class="panel pad mc-panel"><h3 class="h">每個人的名片與方案 <span class="muted">（使用者繳費後，在這裡設為付費方案，對方就能自訂連結名稱）</span></h3><div id="mpList"></div></div>
+    </div>
   </main>
   </div>
 </section>
@@ -408,5 +505,7 @@
 <script src="history.js"></script>
 <script src="addcard.js"></script>
 <script src="company.js"></script>
+<script src="mycard-kit.js"></script>
+<script src="mycard.js"></script>
 </body>
 </html>

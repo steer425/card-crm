@@ -5,6 +5,7 @@ import vm from 'node:vm';
 const sandbox = { self: {} };
 vm.runInNewContext(fs.readFileSync(new URL('../public/scan-guess.js', import.meta.url), 'utf8'), sandbox);
 const { guessFields } = sandbox.self.CardGuess;
+const { MY_KEYS: MY_KEYS_ALL } = await import('../lib/mycard.js');
 
 const BASE = process.env.BASE || 'http://localhost:8788';
 let fail = 0;
@@ -721,6 +722,107 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
   ok(r.status === 200 && c.email === 'keep@test.tw' && c.app === '應用A' && c.addr === '台北市' && c.company === '保留公司' && c.tags === 'T保留', '匯入：檔案沒有的欄位保留原本資料（不會被清空）');
   await call(ADMIN, 'cards/import', 'POST', { cards: [{ id, name: '保留測試', addr: '' }] });
   ok((await call(ADMIN, 'cards')).data.cards.find(x => x.id === id).addr === '', '匯入：檔案有這一欄但是空白時才清空');
+}
+
+// ---- v1.18.0 我的名片（個人資料、專屬連結、付費自訂連結名稱、公開網頁名片／LINE 名片）----
+{
+  const jpeg = i => { const b = new Uint8Array(1800); b[0] = 0xff; b[1] = 0xd8; b[2] = 0xff; b[3] = i; for (let k = 4; k < 1800; k++) b[k] = (k * 3 + i) % 256; return b; };
+  const upMine = async (who, bytes) => { const res = await fetch(BASE + '/api/my-card/images', { method: 'POST', headers: { 'X-CRM': '1', 'X-Dev-Email': who, 'Content-Type': 'image/jpeg' }, body: bytes }); return { status: res.status, data: await res.json().catch(() => null) }; };
+  const pub = async (slug, sub = '') => { const res = await fetch(BASE + '/api/public/card/' + slug + sub); return { status: res.status, ct: res.headers.get('Content-Type'), data: (res.headers.get('Content-Type') || '').includes('json') ? await res.json() : null }; };
+  let r = await call(VW, 'my-card');
+  ok(r.status === 200 && /^[0-9a-f]{8}$/.test(r.data.card.slug), '我的名片：第一次打開自動建立，連結名稱系統產生 8 碼（檢視者也能用）');
+  const vw = r.data.card;
+  ok(vw.data.name === '檢視' && vw.published === false && vw.paid === false, '我的名片：預先帶入帳號姓名、預設不公開、免費方案');
+  ok(MY_KEYS_ALL.every(k => k in vw.data), '我的名片：所有欄位都有（空白也列出）');
+  const ed = (await call(ED, 'my-card')).data.card;
+  ok(ed.slug !== vw.slug, '我的名片：每個人各自一張、連結名稱不同');
+  ok((await call(VW, 'my-card', 'PUT', { data: { name: '陳小華', email: 'bad' }, _v: vw._v })).status === 400, '我的名片：Email 格式錯誤被擋');
+  ok((await call(VW, 'my-card', 'PUT', { data: { name: '陳小華', taxid: '123' }, _v: vw._v })).status === 400, '我的名片：統一編號格式錯誤被擋');
+  r = await call(VW, 'my-card', 'PUT', { data: { name: '陳小華', ename: 'Hua Chen', title: '經理', company: '測試公司', mobile: '0912-345-678', tel: '(02)1234-5678#12', email: 'hua@test.tw', line: 'hua_line', web: 'www.test.tw', addr: '台北市信義路1號', intro: '你好\n我是小華', fax: '02-1234-0000' }, _v: vw._v });
+  ok(r.status === 200 && r.data.card.data.web === 'https://www.test.tw' && r.data.card.data.ename === 'Hua Chen', '我的名片：儲存（網址自動補 https://）');
+  const v1 = r.data.card._v;
+  ok((await call(VW, 'my-card', 'PUT', { data: { name: '舊視窗' }, _v: vw._v })).status === 409, '我的名片：用舊版本存檔被擋（另一個裝置剛改過）');
+  ok((await call(VW, 'my-card')).data.card.data.name === '陳小華', '我的名片：別的裝置的修改沒被蓋掉');
+  ok((await call(ED, 'my-card')).data.card.data.name !== '陳小華', '我的名片：別人看不到、改不到我的名片（只讀寫自己的）');
+  // 公開
+  ok((await pub(vw.slug)).status === 404, '網頁名片：還沒公開時公開連結回 404');
+  r = await call(VW, 'my-card', 'PUT', { published: true, web: { theme: 'green', show: { fax: false } }, _v: v1 });
+  ok(r.status === 200 && r.data.card.published && r.data.card.web.theme === 'green', '網頁名片：公開、設定顏色');
+  let p = await pub(vw.slug);
+  ok(p.status === 200 && p.data.card.data.name === '陳小華' && p.data.card.data.mobile === '0912-345-678', '網頁名片：公開後不用登入就讀得到');
+  ok(!('fax' in p.data.card.data) && !('_v' in p.data.card) && !('plan' in p.data.card), '網頁名片：取消勾選的欄位（傳真）與內部資料不會公開');
+  ok(!JSON.stringify(p.data).includes(VW), '網頁名片：不會洩漏帳號 Email');
+  ok((await pub(vw.slug.toUpperCase())).status === 200, '網頁名片：連結名稱不分大小寫');
+  let h = await fetch(BASE + '/share/' + vw.slug); let html = await h.text();
+  ok(h.status === 200 && html.includes('og:title') && html.includes('陳小華') && html.includes('mycard-kit.js'), '網頁名片：/share/<連結名稱> 頁面含連結預覽（標題）');
+  h = await fetch(BASE + '/share/zz-not-exist-' + uniq); html = await h.text();
+  ok(h.status === 200 && !html.includes('陳小華'), '網頁名片：不存在的連結也能開頁（顯示找不到）');
+  // 圖片：只能用自己上傳的
+  let im = await upMine(VW, jpeg(1));
+  ok(im.status === 201 && im.data.id, '我的名片：檢視者也能上傳自己名片的照片');
+  const other = await upMine(ED, jpeg(2));
+  let cur = (await call(VW, 'my-card')).data.card;
+  ok((await call(VW, 'my-card', 'PUT', { images: { photo: other.data.id }, _v: cur._v })).status === 400, '我的名片：不能把別人上傳的圖片放進自己的公開名片');
+  r = await call(VW, 'my-card', 'PUT', { images: { photo: im.data.id }, _v: cur._v });
+  ok(r.status === 200 && r.data.card.data.photo === im.data.id && r.data.card.data.name === '陳小華', '我的名片：設定大頭照（其他欄位保留）');
+  p = await pub(vw.slug, '/img/photo');
+  ok(p.status === 200 && p.ct === 'image/jpeg', '網頁名片：公開的大頭照不用登入就讀得到');
+  ok((await pub(vw.slug, '/img/img_back')).status === 404, '網頁名片：沒有的圖片回 404');
+  r = await call(VW, 'my-card', 'PUT', { web: { theme: 'green', show: { fax: false, photo: false } }, _v: r.data.card._v });
+  ok((await pub(vw.slug, '/img/photo')).status === 404 && !(await pub(vw.slug)).data.card.imgs.photo, '網頁名片：取消勾選大頭照後不公開');
+  r = await call(VW, 'my-card', 'PUT', { line: { theme: 'red', hero: 'photo', btns: { map: false } }, web: { theme: 'green', show: { fax: false } }, _v: r.data.card._v });
+  p = await pub(vw.slug);
+  ok(p.data.card.line.theme === 'red' && p.data.card.line.hero === 'photo' && p.data.card.line.btns.map === false, 'LINE 名片：設定（顏色、大圖、按鈕）');
+  // 連結名稱：免費只能系統產生；付費才能自訂
+  const want = 'hua-' + uniq;
+  r = await call(VW, 'my-card/slug', 'PUT', { slug: want });
+  ok(r.status === 402 && r.data.code === 'pay', '連結名稱：免費方案不能自訂（提示付費）');
+  ok((await call(VW, 'my-card/admin')).status === 403, '名片方案管理：非管理員不能用');
+  r = await call(VW, 'my-card/plan-request', 'POST', {});
+  ok(r.status === 200 && r.data.card.plan_req > 0, '連結名稱：申請付費方案');
+  r = await call(ADMIN, 'my-card/admin');
+  ok(r.status === 200 && r.data.cards.some(c => c.email === VW && c.plan_req > 0 && c.slug === vw.slug), '名片方案管理：管理員看得到申請');
+  ok((await call(ADMIN, 'my-card/admin/' + encodeURIComponent(VW), 'PUT', { plan: 'paid', paid_until: 0 })).status === 200, '名片方案管理：設為付費');
+  cur = (await call(VW, 'my-card')).data.card;
+  ok(cur.paid && cur.plan_req === 0, '連結名稱：付費方案生效、申請清除');
+  ok((await call(VW, 'my-card/slug', 'PUT', { slug: 'api' })).status === 400, '連結名稱：保留字被擋');
+  ok((await call(VW, 'my-card/slug', 'PUT', { slug: 'A b' })).status === 400, '連結名稱：格式錯誤被擋');
+  ok((await call(VW, 'my-card/slug', 'PUT', { slug: 'abcdef12' })).status === 400, '連結名稱：不能自訂成 8 碼系統格式');
+  ok([400, 409].includes((await call(VW, 'my-card/slug', 'PUT', { slug: ed.slug })).status), '連結名稱：別人的連結名稱不能用');
+  r = await call(VW, 'my-card/slug', 'PUT', { slug: want.toUpperCase() });
+  ok(r.status === 200 && r.data.card.slug === want, '連結名稱：付費後可自訂（自動轉小寫）');
+  ok((await pub(want)).status === 200 && (await pub(vw.slug)).status === 404, '連結名稱：新連結可用、舊連結失效');
+  ok((await call(ED, 'my-card/slug', 'PUT', { slug: want })).status === 402, '連結名稱：別人（免費）不能搶用');
+  await call(ADMIN, 'my-card/admin/' + encodeURIComponent(ED), 'PUT', { plan: 'paid' });
+  ok((await call(ED, 'my-card/slug', 'PUT', { slug: want })).status === 409, '連結名稱：已被使用的不能重複');
+  ok((await call(ADMIN, 'my-card/admin/' + encodeURIComponent(ED), 'PUT', { plan: 'paid', paid_until: Date.now() - 1000 })).status === 200 && !(await call(ED, 'my-card')).data.card.paid, '名片方案：付費到期後回到免費');
+  // 管理者停止公開
+  await call(ADMIN, 'my-card/admin/' + encodeURIComponent(VW), 'PUT', { plan: 'paid', blocked: true });
+  ok((await pub(want)).status === 404 && (await call(VW, 'my-card')).data.card.blocked, '名片方案管理：停止公開後連結回 404');
+  await call(ADMIN, 'my-card/admin/' + encodeURIComponent(VW), 'PUT', { plan: 'paid', blocked: false });
+  ok((await pub(want)).status === 200, '名片方案管理：恢復公開');
+  // 設定
+  ok((await call(ADMIN, 'my-card/admin/settings', 'PUT', { liff_id: 'bad id', pay_note: '' })).status === 400, '名片設定：LIFF ID 格式錯誤被擋');
+  r = await call(ADMIN, 'my-card/admin/settings', 'PUT', { liff_id: '1234567890-AbCdEfGh', pay_note: 'NT$300／年' });
+  ok(r.status === 200 && (await pub(want)).data.card.liff_id === '1234567890-AbCdEfGh' && (await call(VW, 'my-card')).data.settings.pay_note === 'NT$300／年', '名片設定：LIFF ID 與收費說明');
+  await call(ADMIN, 'my-card/admin/settings', 'PUT', { liff_id: '', pay_note: '' });
+  // AI 辨識：我的名片的掃描任何角色都可以用
+  const ai = async (who, q) => (await fetch(BASE + '/api/ai/read' + q, { method: 'POST', headers: { 'X-CRM': '1', 'X-Dev-Email': who, 'Content-Type': 'image/jpeg' }, body: jpeg(3) })).status;
+  ok(await ai(VW, '') === 403, '名片掃描：檢視者不能用一般 AI 辨識');
+  ok(await ai(VW, '?mine=1') !== 403, '名片掃描：檢視者可以用 AI 辨識自己的名片');
+  ok((await call(ADMIN, 'audit')).data.logs.some(l => l.action === 'mycard_slug'), '我的名片：有操作紀錄');
+  // 共用元件：vCard、Flex Message
+  const sb = { self: {} };
+  vm.runInNewContext(fs.readFileSync(new URL('../public/mycard-kit.js', import.meta.url), 'utf8'), sb);
+  const K = sb.self.MyCardKit, card = (await pub(want)).data.card;
+  const vc = K.vcard(card, 'https://x.tw');
+  ok(vc.startsWith('BEGIN:VCARD') && vc.includes('FN:陳小華') && vc.includes('TEL;TYPE=CELL:0912-345-678') && vc.includes('URL;TYPE=名片:https://x.tw/share/' + want), 'vCard：加入聯絡人格式');
+  const fx = K.flexMessage(card, 'https://x.tw');
+  const uris = JSON.stringify(fx).match(/"uri":"[^"]+"/g) || [];
+  ok(fx.type === 'flex' && fx.contents.type === 'bubble' && fx.altText.includes('陳小華'), 'LINE 名片：產生 Flex Message');
+  ok(uris.length && uris.every(u => /"uri":"(https:|tel:)/.test(u)), 'LINE 名片：按鈕連結都是 LINE 接受的格式（https、tel）');
+  ok(JSON.stringify(fx).includes('tel:0912345678') && JSON.stringify(fx).includes('tel:0212345678,12') && !JSON.stringify(fx).includes('google.com/maps'), 'LINE 名片：電話含分機、關掉的按鈕不會出現');
+  ok(K.FIELDS.map(f => f.k).sort().join() === [...MY_KEYS_ALL].sort().join(), '前端欄位與伺服器欄位一致');
 }
 
 // ---- 停用 ----

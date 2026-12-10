@@ -86,7 +86,8 @@ const ACTION_NAMES = {card_create:'新增名片',card_update:'修改名片',card
   user_delete:'刪除帳號',user_add:'加入帳號',user_bootstrap_admin:'初始管理員',backup_create:'手動備份',backup_download:'下載備份',backup_restore:'還原備份',db_wipe:'清空資料庫',ai_settings:'AI 設定',
   card_image:'更換名片圖片/照片',card_tags:'批次標籤',tag_rename:'標籤改名/合併',tag_delete:'刪除標籤',tag_create:'新增標籤',tag_update:'修改標籤說明',card_merge:'合併名片',scan_batch_create:'建立掃描批號',scan_item_discard:'捨棄暫存名片',
   login:'登入',login_fail:'登入失敗',password_change:'設定/修改密碼',password_reset:'重設密碼',scan_batch_rename:'修改批號',
-  scan_batch_clear:'清空暫存批次',company_update:'修改公司聯絡狀態',status_create:'新增聯絡狀態',status_update:'修改聯絡狀態',status_delete:'刪除聯絡狀態'};
+  scan_batch_clear:'清空暫存批次',company_update:'修改公司聯絡狀態',status_create:'新增聯絡狀態',status_update:'修改聯絡狀態',status_delete:'刪除聯絡狀態',
+  mycard_create:'建立我的名片',mycard_update:'修改我的名片',mycard_slug:'變更名片連結名稱',mycard_plan_req:'申請名片付費方案',mycard_plan:'設定名片方案',mycard_settings:'名片設定（LIFF／收費說明）'};
 
 /* ---------- 工具 ---------- */
 const $=s=>document.querySelector(s);
@@ -250,7 +251,7 @@ async function enterApp(){
   $('#whoName').textContent=`${me.display||myEmail}（${ROLE_NAMES[me.role]}）`;
   ['#navAdd','#navScan','#navReview','#navHistory','#navCstatus','#btnBulkTag'].forEach(s=>$(s).classList.toggle('hidden',!canEdit()));
   initTagFilter();
-  ['#navUsers','#navData','#navAudit'].forEach(s=>$(s).classList.toggle('hidden',!isAdmin()));
+  ['#navUsers','#navData','#navAudit','#navMyCards'].forEach(s=>$(s).classList.toggle('hidden',!isAdmin()));
   document.querySelectorAll('#sideNav .side-g').forEach(g=>g.classList.toggle('hidden',![...g.querySelectorAll('button[data-tab]')].some(b=>!b.classList.contains('hidden'))));
   initSideNav(); loadPrefs();
   $('#btnAdd').classList.toggle('hidden',!canEdit());
@@ -259,7 +260,7 @@ async function enterApp(){
   switchTab(location.hash.slice(1)||'cards');
   await loadCards(true);
   loadTagDefs(); loadCompanyMeta();
-  if(isAdmin()) refreshPending();
+  if(isAdmin()){ refreshPending(); if(typeof mcPlanBadge==='function') mcPlanBadge(); }
   setInterval(()=>{ if(document.visibilityState==='visible') syncNow(); },60000);
   document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') syncNow(); });
 }
@@ -286,7 +287,7 @@ const syncNow=()=>{ loadCards(false); if(isAdmin()) refreshPending(); };
 function applyLocal(card,quiet){ const i=cards.findIndex(c=>c.id===card.id); if(i>=0) cards[i]=card; else cards.push(card); cardsRev++; if(quiet) return; buildCatFilter(); renderCards(); }
 
 /* ---------- 分頁籤 ---------- */
-const TABS=['cards','companies','favs','comgmt','tagco','tags','cstatus','add','scan','review','history','users','data','audit'];
+const TABS=['cards','myscan','myedit','myline','myweb','mycards','companies','favs','comgmt','tagco','tags','cstatus','add','scan','review','history','users','data','audit'];
 const TAB_HOOKS={};   // 其他檔案（scan.js）註冊：TAB_HOOKS.scan={enter(){},leave(){}}
 let curTab='';
 document.querySelectorAll('#sideNav button[data-tab]').forEach(b=>b.onclick=()=>{ switchTab(b.dataset.tab); document.body.classList.remove('nav-open'); });
@@ -294,7 +295,7 @@ function switchTab(t){
   const [name,arg]=String(t||'').split('/');
   t=name;
   if(!TABS.includes(t)) t='cards';
-  if(['users','data','audit'].includes(t)&&!isAdmin()) t='cards';
+  if(['users','data','audit','mycards'].includes(t)&&!isAdmin()) t='cards';
   if(['add','scan','review','history','cstatus'].includes(t)&&!canEdit()) t='cards';
   if(curTab&&curTab!==t&&TAB_HOOKS[curTab]&&TAB_HOOKS[curTab].leave) TAB_HOOKS[curTab].leave();
   curTab=t;
