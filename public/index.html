@@ -275,6 +275,7 @@
             <input type="file" id="fileImg" accept="image/jpeg,image/png,image/webp" multiple class="hidden">
             <button class="btn pri hidden" id="btnShot">拍正面</button>
             <button class="btn hidden" id="btnCamOff">關閉相機</button>
+            <select id="addCamSel" class="hidden" style="width:auto;max-width:220px"></select>
           </div>
           <div id="addPairBar" class="hidden"></div>
           <video id="camVideo" class="hidden" playsinline muted></video>
@@ -315,7 +316,7 @@
         <div id="scanWork" class="hidden">
           <div class="pair-bar hidden" id="scPairBar"></div>
           <div class="scan-prompt" id="scanPrompt"></div>
-          <div class="cam-box hidden" id="scCamBox"><video id="scVideo" playsinline muted autoplay></video><canvas id="scPreview"></canvas><div class="cam-guide"><span>請把名片放在框內，盡量貼近框線</span></div><button type="button" class="cam-shot" id="scCamShot"><i></i><b id="scCamShotTxt">點畫面拍正面</b></button><div class="cam-bar hidden" id="scCamBar"></div><button type="button" class="btn sm cam-off" id="scCamOff">✕ 關閉相機</button></div>
+          <div class="cam-box hidden" id="scCamBox"><video id="scVideo" playsinline muted autoplay></video><canvas id="scPreview"></canvas><div class="cam-guide"><span>請把名片放在框內，盡量貼近框線</span></div><button type="button" class="cam-shot" id="scCamShot"><i></i><b id="scCamShotTxt">點畫面拍正面</b></button><div class="cam-bar hidden" id="scCamBar"></div><button type="button" class="btn sm cam-off" id="scCamOff">✕ 關閉相機</button><select id="scCamSel" class="cam-sel hidden"></select></div>
           <div class="side-grid">
             <div class="side-col" data-side="front">
               <div class="side-title">請放上名片，拍攝或選擇【正面】</div>
@@ -401,7 +402,8 @@
         <h3 class="h">名片掃描：用自己的紙本名片建立「我的名片」</h3>
         <p class="muted mc-intro">拍下或上傳你的名片（正面、背面），系統會用 AI 辨識欄位並填入下方表單；確認或修改後按「儲存到我的名片」。原本已有資料的欄位不會被蓋掉，會在欄位下方顯示辨識結果讓你選擇是否使用。</p>
         <div class="toolbar">
-          <label class="btn pri" for="msFile" style="margin:0">📷 拍照或上傳名片</label>
+          <button type="button" class="btn pri" id="msCam">📷 開啟相機</button>
+          <label class="btn" for="msFile" style="margin:0">上傳照片</label>
           <input type="file" id="msFile" accept="image/jpeg,image/png,image/webp" multiple class="hidden">
           <button type="button" class="btn" id="msRerun" disabled>重新辨識</button>
           <span class="muted">一次可選兩張（第一張正面、第二張背面）</span>
@@ -501,6 +503,7 @@
 <script src="organize.js"></script>
 <script src="imgfix.js"></script>
 <script src="vendor/qrcode.js"></script>
+<script src="camera.js"></script>
 <script src="scan.js"></script>
 <script src="history.js"></script>
 <script src="addcard.js"></script>

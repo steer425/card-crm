@@ -474,3 +474,4 @@ body.nav-mini .side-g{border-top:1px solid rgba(255,255,255,.08);padding-top:4px
 .add-prev img{max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in}
 .add-side-btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 #addPairBar{margin:8px 0}
+.cam-sel{position:absolute;left:8px;top:8px;max-width:60%;width:auto;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:6px;padding:3px 6px;font-size:13px}

@@ -68,6 +68,29 @@ $('#msFile').onchange=async e=>{
     await msRecognize();
   }catch(x){ alertBox(x.message); }
 };
+// 開啟相機（可選相機：內建鏡頭、USB 相機、用藍牙／手機連結的手機，rules.md §10）。先拍正面，再拍背面
+$('#msCam').onclick=async()=>{
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ msPick(''); return; }
+  let st=null;
+  const m=openModal(`<h2>拍名片</h2><div class="body"><div class="toolbar"><select data-sel class="hidden" style="width:auto;max-width:100%"></select></div>
+    <video playsinline muted autoplay style="width:100%;max-height:60vh;background:#000;border-radius:8px"></video></div>
+    <div class="foot"><button class="btn" data-n>關閉</button><button class="btn pri" data-y>拍${!msSides.front?'正面':'背面'}</button></div>`);
+  const v=m.querySelector('video'), stop=()=>{ if(st) st.getTracks().forEach(t=>t.stop()); st=null; };
+  const start=async()=>{ stop(); try{ st=await CamPick.open([1920,1080]); v.srcObject=st; await v.play(); CamPick.bind(m.querySelector('[data-sel]'),st,start); }
+    catch(e){ m.remove(); alertBox('無法開啟相機：'+(e.name==='NotAllowedError'?'請允許瀏覽器使用相機':e.message)+'\n也可以改用「上傳照片」。'); } };
+  new MutationObserver((_,o)=>{ if(!m.isConnected){ stop(); o.disconnect(); } }).observe(m.parentNode,{childList:true});
+  m.querySelector('[data-n]').onclick=()=>m.remove();
+  m.querySelector('[data-y]').onclick=async()=>{
+    if(!v.videoWidth) return;
+    const c=document.createElement('canvas'); c.width=v.videoWidth; c.height=v.videoHeight; c.getContext('2d').drawImage(v,0,0);
+    let cv; try{ cv=ImgFix.autoCorrect(c).canvas; }catch(x){ cv=c; }
+    const k=!msSides.front?'front':'back'; msSet(k,cv);
+    if(k==='front'){ m.querySelector('[data-y]').textContent='拍背面'; toast('正面拍好了；有背面就再拍一張，沒有就按「關閉」'); }
+    else m.remove();
+    busy(null,msRecognize);
+  };
+  await start();
+};
 $('#msSides').addEventListener('click',e=>{
   const b=e.target.closest('button'); if(!b) return;
   const k=b.closest('.add-side').dataset.side, s=msSides[k];

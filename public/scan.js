@@ -398,8 +398,9 @@ function camLoop(){
 async function scStartCam(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ alertBox('這個瀏覽器無法開啟相機，請改用「選擇圖片檔」（手機選檔時也可以直接拍照）。'); return; }
   try{
-    scStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}},audio:false});
+    scStream=await CamPick.open([3840,2160]);
     const v=$('#scVideo'); v.srcObject=scStream; await v.play();
+    CamPick.bind($('#scCamSel'),scStream,()=>{ scStopCam(); scStartCam(); });
     $('#scCamBox').classList.remove('hidden');
     cancelAnimationFrame(scRaf); camLoop();
     scanRender(); $('#scCamBox').scrollIntoView({behavior:'smooth',block:'center'});
