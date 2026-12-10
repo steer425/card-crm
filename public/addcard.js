@@ -68,15 +68,16 @@ $('#addSides').addEventListener('click',e=>{ const im=e.target.closest('.add-pre
 $('#btnCam').onclick=async()=>{
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ const inp=$('#fileImg'); inp.setAttribute('capture','environment'); addPick(addFreeSide()||'front'); return; }
   try{
-    camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
+    camStream=await CamPick.open([1920,1080]);
     const v=$('#camVideo'); v.srcObject=camStream; await v.play();
+    CamPick.bind($('#addCamSel'),camStream,()=>{ stopCam(); $('#btnCam').click(); });
     v.classList.remove('hidden');
     $('#btnShot').classList.remove('hidden'); $('#btnCamOff').classList.remove('hidden'); $('#btnCam').classList.add('hidden');
     addRender();
   }catch(e){ alertBox('無法開啟相機：'+(e.name==='NotAllowedError'?'請允許瀏覽器使用相機':e.message)+'\n也可以改用「📱 用手機拍」或「上傳照片」。'); }
 };
 function stopCam(){ if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null;} $('#camVideo').classList.add('hidden');
-  $('#btnShot').classList.add('hidden'); $('#btnCamOff').classList.add('hidden'); $('#btnCam').classList.remove('hidden'); }
+  $('#btnShot').classList.add('hidden'); $('#btnCamOff').classList.add('hidden'); $('#addCamSel').classList.add('hidden'); $('#btnCam').classList.remove('hidden'); }
 $('#btnCamOff').onclick=stopCam;
 $('#btnShot').onclick=async()=>{
   const v=$('#camVideo'); if(!v.videoWidth) return;

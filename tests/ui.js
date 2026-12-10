@@ -10,7 +10,7 @@ const BASE = process.env.BASE || 'http://localhost:8788';
 const FEATURES = [
   ['cards', '客戶名片：查詢與清單', ['#searchForm', '#cardList [data-lv-view]', '#cardList [data-lv-colbtn]', '#cardList [data-lv-exp]']],
   ['add', '新增客戶（相機、上傳照片、正反面）', ['#tab-add .scan-grid', '#btnCam', '#addSides .add-side[data-side=front]', '#addSides .add-side[data-side=back]']],
-  ['myscan', '我的名片：名片掃描（拍照／上傳、AI 辨識、所有欄位、存檔）', ['#tab-myscan label[for=msFile]', '#msSides .add-side[data-side=front]', '#msGrid input[name=name]', '#msGrid input[name=fax]', '#msSave']],
+  ['myscan', '我的名片：名片掃描（拍照／上傳、AI 辨識、所有欄位、存檔）', ['#msCam', '#tab-myscan label[for=msFile]', '#msSides .add-side[data-side=front]', '#msGrid input[name=name]', '#msGrid input[name=fax]', '#msSave']],
   ['myedit', '我的名片：編輯名片（專屬連結、付費自訂連結名稱、照片、所有欄位、儲存／離開）', ['#meSlug code', '#meSlugIn', '#meImgs .mc-img[data-k=photo]', '#meGrid textarea[name=intro]', '#meSave', '#meLeave']],
   ['myline', '我的名片：LINE 名片（Flex 預覽、設定、分享）', ['#mlTheme .mc-sw', '#mlPrev .fx-bubble', '#mlShare', '#mlCopy', '#mlLink']],
   ['myweb', '我的名片：網頁名片（公開、顏色、公開欄位、預覽）', ['#mwPub', '#mwShow input', '#mwPrev .wc', '#mwSave', '#mwOpen']],
