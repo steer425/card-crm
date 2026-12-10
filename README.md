@@ -1,6 +1,6 @@
 # card-crm
 
-FutureMed Custom Relationship Management：名片客戶管理雲端版。目前版本：v1.17.0（畫面左上角，點版本號可看更新紀錄）。
+FutureMed Custom Relationship Management：名片客戶管理雲端版。目前版本：v1.18.0（畫面左上角，點版本號可看更新紀錄）。
 
 - 前端：`public/`（純 HTML + JS，無建置步驟）
 - 後端：Cloudflare Workers（`src/worker.js`：`/api/*` → `lib/api.js`，其餘由 `public/` 靜態資源提供），設定在 `wrangler.jsonc`
@@ -36,6 +36,7 @@ FutureMed Custom Relationship Management：名片客戶管理雲端版。目前�
 | 客戶名片 | 各欄位分開查詢；欄位標題排序；點一筆開啟名片展示：正面／背面原圖、三張個人照片（左右箭頭或鍵盤 ← → 瀏覽） |
 | 清空資料庫 | 管理員限定：須先下載名片 JSON、輸入「清空資料庫」確認；刪除全部名片（含標籤）與掃描暫存，帳號、備份、操作紀錄保留；清空前自動備份（類型「清空前」）；圖片可選擇一併刪除 |
 | 我的帳號／重設密碼 | 每人可設定帳號名稱與修改密碼；管理員可重設密碼（產生臨時密碼，對方登入後必須改） |
+| 我的名片 | 每個帳號自己的名片（`my_cards` 表，`lib/mycard.js`、`public/mycard.js`）：名片掃描（AI 辨識）、編輯名片（所有欄位、照片、8 碼專屬連結名稱；付費方案可自訂）、LINE 名片（Flex Message，經 `/liff` 頁用 `liff.shareTargetPicker` 傳送）、網頁名片（公開頁 `/share/<連結名稱>`，vCard、QR code）。管理員在「名片方案管理」設定付費方案、LIFF ID、收費說明 |
 | 操作紀錄 | 新增、修改、刪除、匯入、審核、備份、還原、登入、登入失敗、改密碼全部留紀錄 |
 
 ## Cloudflare 設定（一次性）

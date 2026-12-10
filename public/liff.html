@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>分享 LINE 名片</title>
+<link rel="stylesheet" href="/mycard.css">
+</head>
+<body class="share-page">
+<!-- LINE 名片分享頁（LIFF）：在 LINE 裡開啟 https://liff.line.me/<LIFF ID>?slug=<連結名稱>，選擇好友或群組後送出 Flex Message 名片。
+     LIFF 的 Endpoint URL 要設成 https://<網站>/liff -->
+<main class="liff-main">
+  <h1 class="liff-h">分享 LINE 名片</h1>
+  <p id="lfMsg" class="wc-msg">載入中…</p>
+  <div id="lfPrev"></div>
+  <div id="lfBtns" class="wc-btns" hidden>
+    <button type="button" class="wc-btn line" id="lfShare">選擇好友或群組傳送</button>
+    <a class="wc-btn" id="lfWeb" href="#">查看網頁名片</a>
+  </div>
+</main>
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script src="/mycard-kit.js"></script>
+<script src="/liff.js"></script>
+</body>
+</html>
