@@ -202,18 +202,46 @@ v1.18.1 起訂定。起因：使用者希望在電腦上作業時，可以用藍
 
 v1.18.1 起訂定。起因：使用者自己用 PowerShell 合併上線，v1.18.0 時只給了部分指令，`git fetch origin <分支>` 沒有在電腦上建立遠端分支，後面的合併沒有發生，網站一直沒更新。
 
-每次更版（開 PR）時，回覆使用者與 PR 說明都要附上**完整、照順序貼上就能完成的指令**，每一行都寫出作用，並寫出每一步「成功時應該看到什麼」。範本（資料夾、分支名稱、版本號換成這次的）：
+每次更版（開 PR）時，回覆使用者與 PR 說明都要附上**完整、照順序貼上就能完成的指令**：
 
-| # | 指令 | 作用 | 成功時看到 |
-|---|---|---|---|
-| 1 | `cd C:\Project\card-crm` | 進到電腦上的 card-crm 資料夾 | 提示字元變成 `PS C:\Project\card-crm>` |
-| 2 | `git checkout main` | 切換到正式版本的分支 main | `Already on 'main'` 或 `Switched to branch 'main'` |
-| 3 | `git pull origin main` | 把 GitHub 上最新的 main 下載並更新到電腦 | `Already up to date.` 或列出更新的檔案 |
-| 4 | `git fetch origin` | 下載 GitHub 上所有分支（包含這次的新功能分支）。**不要只抓單一分支**，否則下一步可能找不到 | 列出新分支或沒有訊息 |
-| 5 | `git branch -r` | 列出 GitHub 上的分支，確認新功能分支已下載 | 清單裡有 `origin/claude/…`（這次的分支） |
-| 6 | `git merge --no-ff origin/<分支> -m "合併 PR #N：vX.Y.Z 說明"` | 把新功能合併進 main（`--no-ff` 保留一筆合併紀錄） | `Merge made by the 'ort' strategy.` 與變更的檔案清單 |
-| 7 | `git log --oneline -3` | 看最新 3 筆紀錄，確認合併成功 | 最上面是「合併 PR #N」，下一行是這次的版本號 |
-| 8 | `git push origin main` | 把合併後的 main 推上 GitHub；Cloudflare 會自動部署 | 最後一行類似 `abc1234..def5678  main -> main` |
-| 9 | 等 2 分鐘後到網站按 `Ctrl+F5` | 強制重新整理，載入新版 | 左上角版本號變成這次的版本 |
+- **每一行指令單獨放在一個程式碼區塊**（```），這樣畫面上每行都有「複製」按鈕，點一下就能貼到 PowerShell。不要把指令放在表格或句子裡（沒有複製按鈕，也容易複製到多餘的字）。
+- 每個區塊前面用一句話寫「作用」，後面寫「成功時應該看到什麼」。
+- 資料夾、分支名稱、PR 編號、版本號都要替換成這次的實際值，不能留 `<分支>` 之類的佔位字。
+
+範本（v1.18.1 的實際例子）：
+
+1. 進到 card-crm 資料夾。成功時提示字元變成 `PS C:\Project\card-crm>`
+```
+cd C:\Project\card-crm
+```
+2. 切換到正式版本的分支 main。成功時看到 `Already on 'main'` 或 `Switched to branch 'main'`
+```
+git checkout main
+```
+3. 把 GitHub 上最新的 main 更新到電腦。成功時列出更新的檔案或 `Already up to date.`
+```
+git pull origin main
+```
+4. 下載 GitHub 上所有分支（含這次的新功能分支）。**不要只抓單一分支**，否則下一步可能找不到
+```
+git fetch origin
+```
+5. 確認新功能分支已下載：清單裡要有 `origin/claude/project-thread-yg2w6f`
+```
+git branch -r
+```
+6. 把新功能合併進 main（`--no-ff` 保留一筆合併紀錄）。成功時看到 `Merge made by the 'ort' strategy.`
+```
+git merge --no-ff origin/claude/project-thread-yg2w6f -m "合併 PR #17：v1.18.1 相機選單、更版指令規則"
+```
+7. 確認合併成功：最上面一行是「合併 PR #17」
+```
+git log --oneline -3
+```
+8. 推上 GitHub，Cloudflare 自動部署。成功時最後一行類似 `abc1234..def5678  main -> main`
+```
+git push origin main
+```
+9. 等 2 分鐘後到網站按 `Ctrl+F5` 強制重新整理，左上角版本號變成這次的版本。
 
 另外一律附上「不用指令」的方式：在 GitHub 打開 PR，按 **Merge pull request** → **Confirm merge**（效果與上面相同，二選一）。任何一步出現 `error`、`fatal`、`CONFLICT` 或紅字就停下來，把畫面貼給 Claude。
