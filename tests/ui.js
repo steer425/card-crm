@@ -70,6 +70,25 @@ for (const [label, opt] of [['電腦 1024', { viewport: { width: 1024, height: 7
     ok(await p.isVisible('#btnAddPhone'), `${label}｜新增客戶：有「用手機拍」（QR code）`);
     await p.click('#sideNav button[data-tab=myscan]'); await p.waitForTimeout(300);
     ok(await p.isVisible('#msPhone'), `${label}｜我的名片 名片掃描：有「用手機拍」（QR code）`);
+    // 名片展示：有影像的名片可以「轉正／裁切」（v1.19.0）
+    await p.click('#sideNav button[data-tab=cards]'); await p.waitForTimeout(300);
+    const cid = await p.evaluate(async () => {
+      const c = document.createElement('canvas'); c.width = 600; c.height = 340; const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, 600, 340); g.fillStyle = '#000'; g.font = '28px sans-serif'; g.fillText('UI TEST 0912-345-678', 30, 80);
+      const id = cards[0].id, img = (await uploadCardImage(c, null)).id;
+      applyLocal((await api('cards/' + encodeURIComponent(id) + '/images', { method: 'PUT', body: { slot: 'img_front', image: img } })).card);
+      viewCard(id); return id;
+    });
+    await p.waitForSelector('.sc-wrap [data-fix]', { timeout: 4000 }).catch(() => {});
+    ok(await p.isVisible('.sc-wrap [data-fix]'), `${label}｜名片展示：有「轉正／裁切」`);
+    await p.click('.sc-wrap [data-fix]'); await p.waitForTimeout(800);
+    ok(await p.isVisible('.fx-cv') && await p.isVisible('.fx-tools [data-r="90"]'), `${label}｜轉正／裁切：可預覽、可旋轉`);
+    await p.click('.fx-tools [data-r="90"]');
+    ok(!(await p.isDisabled('.modal [data-save]')), `${label}｜轉正／裁切：旋轉後可儲存`);
+    await p.click('.modal [data-save]'); await p.waitForTimeout(1500);
+    const saved = await p.evaluate(id => cards.find(c => c.id === id).img_front, cid);
+    ok(!!saved && !(await p.isVisible('.fx-cv')), `${label}｜轉正／裁切：儲存後換成新圖片`);
+    await p.evaluate(() => document.querySelectorAll('#modalRoot > *').forEach(m => m.remove()));
   }
   await ctx.close();
 }

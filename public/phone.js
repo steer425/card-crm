@@ -39,7 +39,7 @@
   // 與電腦版相同：找出名片範圍、轉正、裁成名片大小、調亮度後壓縮；另做縮圖，有裁切時保留原圖
   async function prepare(file){
     const img=await loadImg(file);
-    let cv=null, cropped=false; try{ if(window.ImgFix){ const r=ImgFix.autoCorrect(img); cv=r.canvas; cropped=r.cropped; } }catch(e){ cv=null; }
+    let cv=null, cropped=false; try{ if(window.ImgFix){ const r=await ImgFix.process(img); cv=r.canvas; cropped=r.cropped||!!r.deg; } }catch(e){ cv=null; }
     if(!cv){ cv=document.createElement('canvas'); cv.width=img.naturalWidth; cv.height=img.naturalHeight; cv.getContext('2d').drawImage(img,0,0); }
     const blob=await compress(cv,...CARD_IMG), thumb=await compress(cv,480,0.7);
     let orig=null; if(cropped){ const oc=document.createElement('canvas'); oc.width=img.naturalWidth; oc.height=img.naturalHeight; oc.getContext('2d').drawImage(img,0,0); orig=await compress(oc,2000,0.8); }
@@ -81,7 +81,7 @@
   $('#phFile').addEventListener('change',async()=>{
     const inp=$('#phFile'), f=inp.files&&inp.files[0]; inp.value=''; if(!f) return;
     const bad=checkUpload([f],['image']); if(bad){ msg(bad,'warn'); return; }
-    try{ msg('自動裁切中…'); const p=await prepare(f); if(pending) URL.revokeObjectURL(pending.url); pending={...p,url:URL.createObjectURL(p.blob)}; msg(''); }
+    try{ msg('自動裁切、轉正中…'); const p=await prepare(f); if(pending) URL.revokeObjectURL(pending.url); pending={...p,url:URL.createObjectURL(p.blob)}; msg(''); }
     catch(e){ msg(e.message,'warn'); }
     render();
   });

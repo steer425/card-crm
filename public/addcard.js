@@ -30,7 +30,7 @@ async function addSetSide(k,src,opt={}){
   const old=addSides[k]; if(old&&old.url&&old.url.startsWith('blob:')) URL.revokeObjectURL(old.url);
   let url=opt.url;
   if(!url){ const c=ImgFix.toCanvas(src); url=c.toDataURL('image/jpeg',0.7); }
-  addSides[k]={src,rot:0,id:opt.id||'',url};
+  addSides[k]={src,rot:0,id:opt.id||'',url,orig:opt.orig||null};   // orig：未裁切的原圖，存檔時一併保存
   addRender();
   if(!opt.noOcr) await addOcr(k);
 }
@@ -47,12 +47,13 @@ $('#fileImg').onchange=async e=>{
   if(!files.length) return;
   if(!uploadOk(files,['image'],{maxFiles:want?1:2})) return;
   try{
-    // 和掃描暫存相同：自動找出名片範圍、轉正、裁切
-    const imgs=[]; for(const f of files){ const im=await loadImageFile(f); let c; try{ c=ImgFix.autoCorrect(im).canvas; }catch(x){ c=ImgFix.toCanvas(im); } imgs.push(c); }
-    if(want){ await addSetSide(want,imgs[0]); return; }
-    if(imgs.length===2){ await addSetSide('front',imgs[0],{noOcr:1}); await addSetSide('back',imgs[1],{noOcr:1}); await addOcr('front'); await addOcr('back'); return; }
-    await addSetSide(addFreeSide()||'front',imgs[0]);
-  }catch(x){ alertBox(x.message); }
+    // 和掃描暫存相同：自動找出名片範圍、修正透視、轉正（含上下顛倒）、裁切
+    setProg(0.1,'自動裁切、轉正中…');
+    const imgs=[]; for(const f of files){ const im=await loadImageFile(f); let c, orig=null; try{ const r=await ImgFix.process(im); c=r.canvas; if(r.cropped||r.deg) orig=im; }catch(x){ c=ImgFix.toCanvas(im); } imgs.push({c,orig}); }
+    if(want){ await addSetSide(want,imgs[0].c,{orig:imgs[0].orig}); return; }
+    if(imgs.length===2){ await addSetSide('front',imgs[0].c,{noOcr:1,orig:imgs[0].orig}); await addSetSide('back',imgs[1].c,{noOcr:1,orig:imgs[1].orig}); await addOcr('front'); await addOcr('back'); return; }
+    await addSetSide(addFreeSide()||'front',imgs[0].c,{orig:imgs[0].orig});
+  }catch(x){ $('#ocrProgress').classList.add('hidden'); alertBox(x.message); }
 };
 $('#addSides').addEventListener('click',e=>{
   const t=e.target.closest('button'); if(!t) return;
@@ -82,9 +83,9 @@ $('#btnCamOff').onclick=stopCam;
 $('#btnShot').onclick=async()=>{
   const v=$('#camVideo'); if(!v.videoWidth) return;
   const c=document.createElement('canvas'); c.width=v.videoWidth; c.height=v.videoHeight; c.getContext('2d').drawImage(v,0,0);
-  const r=ImgFix.autoCorrect(c), k=addFreeSide()||'back';
+  const k=addFreeSide()||'back', r=await ImgFix.process(c);
   if(k==='back') stopCam();   // 正反面都拍好就關相機
-  await addSetSide(k,r.canvas);
+  await addSetSide(k,r.canvas,{orig:r.cropped||r.deg?c:null});
 };
 
 /* ---------- 儲存：影像上傳後連同資料存成名片 ---------- */
@@ -92,7 +93,7 @@ async function addSaveCard(d){
   const ids={};
   for(const k of ['front','back']){
     const s=addSides[k]; if(!s) continue;
-    if(!s.id){ const cv=ImgFix.rotateCanvas(ImgFix.toCanvas(s.src),s.rot); s.id=(await uploadCardImage(cv,null)).id; }
+    if(!s.id){ const cv=ImgFix.rotateCanvas(ImgFix.toCanvas(s.src),s.rot); s.id=(await uploadCardImage(cv,s.orig||null)).id; }
     ids[k]=s.id;
   }
   let card=(await api('cards',{method:'POST',body:d})).card;

@@ -54,13 +54,45 @@ function pickFile(multiple){
     i.onchange=()=>{ const f=[...i.files]; ok(uploadOk(f,['image'],{maxFiles:30})?f:[]); }; i.click(); });
 }
 function lightbox(id,title){
-  const m=openModal(`<h2>${esc(title||'圖片')}</h2><div class="body" style="text-align:center"><img class="lb-img" src="${imgUrl(id)}" alt=""><div class="muted lb-note" data-note></div></div>
+  // 先顯示縮圖（手機很快就看得到），完整圖片載入後再換上
+  const m=openModal(`<h2>${esc(title||'圖片')}</h2><div class="body" style="text-align:center"><img class="lb-img" src="${thumbUrl(id)}" alt=""><div class="muted lb-note" data-note></div></div>
     <div class="foot"><button class="btn" data-orig>檢視原始圖</button><a class="btn" href="${origUrl(id,true)}" download>下載原始圖</a><a class="btn" href="${imgUrl(id)}" target="_blank" rel="noopener">在新分頁開啟</a><button class="btn pri" data-x>關閉</button></div>`);
   m.querySelector('.modal').classList.add('wide');
   const img=m.querySelector('.lb-img'), b=m.querySelector('[data-orig]'); let orig=false;
+  const full=new Image(); full.onload=()=>{ if(!orig&&img.isConnected) img.src=full.src; }; full.src=imgUrl(id);
   b.onclick=()=>{ orig=!orig; img.src=orig?origUrl(id):imgUrl(id); b.textContent=orig?'檢視校正後的圖':'檢視原始圖';
     m.querySelector('[data-note]').textContent=orig?'原始圖：拍攝或上傳時未裁切的影像（舊資料沒有原始圖時顯示目前的圖）':''; };
   m.querySelector('[data-x]').onclick=()=>m.remove();
+}
+
+/* 已存的名片影像：手動旋轉、從原始圖重新自動裁切（v1.19.0）。onSave(新圖片 id) 由呼叫端寫回名片 */
+function fixCardImage(id,title,onSave){
+  const m=openModal(`<h2>${esc(title)}：轉正／裁切</h2><div class="body" style="text-align:center">
+      <div class="fx-tools"><button class="btn sm" data-r="-90">↺ 左轉 90°</button><button class="btn sm" data-r="90">↻ 右轉 90°</button><button class="btn sm" data-r="180">上下顛倒 180°</button>
+        <button class="btn sm" data-auto>從原始圖重新自動裁切、轉正</button><button class="btn sm" data-reset>回到目前的圖</button></div>
+      <div class="fx-stage"><canvas class="fx-cv"></canvas></div><div class="muted" data-st>載入圖片中…</div></div>
+    <div class="foot"><button class="btn" data-x>取消</button><button class="btn pri" data-save disabled>儲存</button></div>`);
+  m.querySelector('.modal').classList.add('wide');
+  const cvEl=m.querySelector('.fx-cv'), st=m.querySelector('[data-st]'), save=m.querySelector('[data-save]');
+  let cur=null, base=null, orig=null, changed=false;
+  const load=async u=>{ const r=await fetch(u,{credentials:'same-origin'}); if(!r.ok) throw new Error('讀取圖片失敗（'+r.status+'）'); return loadImageFile(await r.blob()); };
+  const show=(c,msg)=>{ cur=c; cvEl.width=c.width; cvEl.height=c.height; cvEl.getContext('2d').drawImage(c,0,0); st.textContent=msg||''; save.disabled=!changed; };
+  (async()=>{ try{ base=ImgFix.toCanvas(await load(imgUrl(id))); show(base,'用上方按鈕旋轉，或從原始圖重新自動裁切。'); }catch(e){ st.textContent=e.message; } })();
+  m.addEventListener('click',async e=>{
+    const t=e.target.closest('button'); if(!t||!base) return;
+    if(t.dataset.x!==undefined){ m.remove(); return; }
+    if(t.dataset.r){ changed=true; show(ImgFix.rotateCanvas(cur,+t.dataset.r),'已旋轉，確認沒問題後按「儲存」。'); return; }
+    if(t.dataset.reset!==undefined){ changed=false; show(base,''); return; }
+    if(t.dataset.auto!==undefined) return busy(t,async()=>{
+      st.textContent='自動裁切、轉正中…';
+      if(!orig) orig=await load(origUrl(id));
+      const r=await ImgFix.process(orig); changed=true;
+      show(r.canvas,(r.cropped?'已找到名片範圍並裁切':'找不到明確的名片邊緣，保留整張')+(r.deg?`，並旋轉 ${r.deg}°`:'')+'。確認沒問題後按「儲存」。'); });
+    if(t.dataset.save!==undefined) return busy(t,async()=>{
+      if(!orig){ try{ orig=await load(origUrl(id)); }catch(x){ orig=null; } }
+      const u=await uploadCardImage(cur,orig);   // 原始圖一併保存，之後仍可「檢視原始圖」
+      await onSave(u.id); m.remove(); });
+  });
 }
 
 /* ---------- 名片展示 ---------- */
@@ -89,7 +121,7 @@ function viewCard(id){
             ${sid?progImg(sid,`alt="名片${s.label}" data-zoom="${esc(sid)}" data-zt="名片${s.label}"`):`<div class="empty">尚無名片${s.label}圖片</div>`}
             <button class="arrow r" data-flip title="翻面">›</button>
           </div>
-          ${canEdit()?`<div class="sc-act"><button class="btn sm" data-up="${s.k}">${sid?'更換':'上傳'}${s.label}</button>${sid?` <button class="btn sm danger" data-rm="${s.k}">移除</button>`:''}</div>`:''}
+          ${canEdit()?`<div class="sc-act"><button class="btn sm" data-up="${s.k}">${sid?'更換':'上傳'}${s.label}</button>${sid?` <button class="btn sm" data-fix="${s.k}" title="旋轉、重新自動裁切">轉正／裁切</button> <button class="btn sm danger" data-rm="${s.k}">移除</button>`:''}</div>`:''}
         </div>
         <div class="sc-photo">
           <div class="sc-tabs"><b>個人照片</b> <span class="muted">${ph+1} / 3${nPhotos?'':'（尚無照片）'}</span></div>
@@ -117,13 +149,17 @@ function viewCard(id){
     if(file){
       const img=await loadImageFile(file);
       if(PHOTOS.includes(slot)) image=(await uploadCardImage(img,null,[1000,0.8])).id;
-      else { const r=ImgFix.autoCorrect(img); image=(await uploadCardImage(r.canvas,r.cropped?img:null)).id; }  // 名片正反面：自動裁成名片大小，另存原圖
+      else { const r=await ImgFix.process(img); image=(await uploadCardImage(r.canvas,r.cropped||r.deg?img:null)).id; }  // 名片正反面：自動裁成名片大小，另存原圖
     }
-    try{ const r=await api('cards/'+encodeURIComponent(c.id)+'/images',{method:'PUT',body:{slot,image}}); applyLocal(r.card); render(); toast(image?'已上傳':'已移除'); }
+    await putSlot(slot,image,image?'已上傳':'已移除');
+  }
+  async function putSlot(slot,image,msg){
+    const c=card();
+    try{ const r=await api('cards/'+encodeURIComponent(c.id)+'/images',{method:'PUT',body:{slot,image}}); applyLocal(r.card); render(); toast(msg); }
     catch(e){ if(e.status===409||e.status===404) await loadCards(false); throw e; }
   }
   box.addEventListener('click',e=>{
-    const t=e.target.closest('[data-side],[data-flip],[data-ph],[data-go],[data-zoom],[data-up],[data-rm],[data-e],[data-x],[data-co]'); if(!t) return;
+    const t=e.target.closest('[data-side],[data-flip],[data-ph],[data-go],[data-zoom],[data-up],[data-fix],[data-rm],[data-e],[data-x],[data-co]'); if(!t) return;
     if(t.dataset.co!==undefined){ m.remove(); openCompanyOf(id); return; }
     if(t.dataset.side!==undefined){ side=+t.dataset.side; render(); }
     else if(t.dataset.flip!==undefined){ side=1-side; render(); }
@@ -131,6 +167,7 @@ function viewCard(id){
     else if(t.dataset.go!==undefined){ ph=+t.dataset.go; render(); }
     else if(t.dataset.zoom) lightbox(t.dataset.zoom,t.dataset.zt);
     else if(t.dataset.up) pickFile(false).then(f=>{ if(f[0]) busy(t,()=>setSlot(t.dataset.up,f[0])); });
+    else if(t.dataset.fix){ const slot=t.dataset.fix, lab=SIDES.find(x=>x.k===slot).label; fixCardImage(card()[slot],'名片'+lab,newId=>putSlot(slot,newId,'已更新'+lab)); }
     else if(t.dataset.rm){ const slot=t.dataset.rm; confirmBox('確定移除這張圖片？',()=>busy(null,()=>setSlot(slot,null)),'確定移除'); }
     else if(t.dataset.e!==undefined){ m.remove(); editCard(id); }
     else if(t.dataset.x!==undefined) m.remove();
