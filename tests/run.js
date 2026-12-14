@@ -857,10 +857,69 @@ ok((await call(ADMIN, 'cards')).data.cards.length === total, '還原後筆數正
   }
 }
 
+let vwFeed = '';
+// ---- v1.20.0 重要日期提醒（個人資料、農曆、行事曆訂閱）----
+{
+  await import('../public/remind-core.js');
+  const R = globalThis.RemindCore;
+  // 農曆表與 ICU（Node 內建 Intl 中國曆）逐日比對
+  const f = new Intl.DateTimeFormat('en-u-ca-chinese', { timeZone: 'UTC', year: 'numeric', month: 'numeric', day: 'numeric' });
+  let bad = 0;
+  for (let t = Date.UTC(1901, 2, 1); t < Date.UTC(2100, 10, 1); t += 864e5 * 5) {
+    const s = R.ymd(t), p = Object.fromEntries(f.formatToParts(new Date(t)).map(x => [x.type, x.value])), l = R.solarToLunar(s);
+    if (l.y !== +p.relatedYear || l.m !== parseInt(p.month, 10) || l.d !== +p.day || l.leap !== /bis/.test(p.month)) bad++;
+    if (!l.leap && R.lunarToSolar(l.y, l.m, l.d) !== s) bad++;
+  }
+  ok(bad === 0, '提醒：農曆表 1901～2100 與 Intl 中國曆一致（國曆↔農曆）');
+  ok(R.lunarToSolar(2026, 11, 6) === '2026-12-14' && R.lunarLabel(11, 6) === '冬月初六', '提醒：農曆冬月初六＝2026/12/14');
+  ok(R.lunarToSolar(2025, 6, 30) === '2025-07-24' && R.lunarToSolar(2025, 7, 1) === '2025-08-23', '提醒：閏六月年份，六月與七月換算正確（閏月不算）');
+  const leap = { id: 'a', kind: 'birthday', person: '王小明', month: 2, day: 29, year: 1980, lunar: 0, repeat: 'yearly', advance: 3 };
+  ok(R.occurrences(leap, '2027-01-01', '2028-12-31').map(o => o.date).join() === '2027-02-28,2028-02-29', '提醒：2/29 生日在平年改成 2/28');
+  ok(R.nextOccurrence(leap, '2026-12-14').n === 47, '提醒：有出生年時算出幾歲');
+  ok(R.validate({ ...leap, repeat: 'once', year: 0 }) && R.validate({ ...leap, month: 4, day: 31 }) && !R.validate(leap), '提醒：輸入檢查（只提醒一次要年份、4/31 不存在）');
+  const ics = R.buildIcs([{ ...leap, note: '喜歡紅酒, 不喝咖啡;' }], { today: '2026-12-14' });
+  ok(ics.startsWith('BEGIN:VCALENDAR\r\n') && ics.includes('DTSTART;VALUE=DATE:20270228') && ics.includes('SUMMARY:🎂 王小明 47 歲生日'), 'iCal：全天事件、歲數');
+  ok(ics.includes('TRIGGER:-PT63H') && ics.includes('SUMMARY:⏰ 3 天後（2/28）🎂 王小明 47 歲生日') && ics.includes('DTSTART;VALUE=DATE:20270225'), 'iCal：提前 3 天的 VALARM 與「⏰ 3 天後」預告事件');
+  ok(ics.includes('喜歡紅酒\\, 不喝咖啡\\;') && ics.split('\r\n').every(l => new TextEncoder().encode(l).length <= 75), 'iCal：特殊字元跳脫、每行不超過 75 位元組');
+  ok(/recur=RRULE%3AFREQ%3DYEARLY/.test(R.googleLink(leap, '2026-12-14')) && !/recur=/.test(R.googleLink({ ...leap, lunar: 1, month: 8, day: 15 }, '2026-12-14')), 'Google 連結：國曆每年重複、農曆只加下一次');
+
+  // API：個人的資料，別人看不到、改不到
+  const cid = (await call(ADMIN, 'cards')).data.cards[0];
+  r = await call(ED, 'reminders', 'POST', { card_id: cid.id, person: cid.name, kind: 'birthday', month: 8, day: 15, year: 1970, lunar: 1, advance: 7, note: '中秋生日' });
+  ok(r.status === 201 && r.data.reminder.lunar === 1 && r.data.reminder.email === ED, '提醒 API：新增（農曆生日、指定客戶名片）');
+  const rid = r.data.reminder.id, v0 = r.data.reminder.updated_at;
+  ok((await call(ED, 'reminders', 'POST', { person: '某人', kind: 'custom', month: 1, day: 1 })).status === 400, '提醒 API：自訂提醒沒填事項名稱被擋');
+  ok((await call(ED, 'reminders', 'POST', { kind: 'birthday', month: 2, day: 30 })).status === 400, '提醒 API：沒指定對象、日期不存在被擋');
+  r = await call(VW, 'reminders', 'POST', { person: '陳太太', kind: 'anniversary', month: 5, day: 20, year: 2000, advance: 1 });
+  ok(r.status === 201, '提醒 API：檢視者也可以用（個人資料）');
+  const vwId = r.data.reminder.id;
+  ok(!(await call(ED, 'reminders')).data.reminders.some(x => x.id === vwId) && !(await call(ADMIN, 'reminders')).data.reminders.some(x => x.id === rid), '提醒 API：只看得到自己的（管理者也看不到別人的）');
+  ok((await call(ADMIN, 'reminders/' + rid, 'PUT', { note: 'x' })).status === 404 && (await call(ADMIN, 'reminders/' + rid, 'DELETE')).status === 404, '提醒 API：別人的提醒改不到、刪不到');
+  r = await call(ED, 'reminders/' + rid, 'PUT', { advance: 3, _v: v0 });
+  ok(r.status === 200 && r.data.reminder.advance === 3 && r.data.reminder.lunar === 1, '提醒 API：修改（沒給的欄位保留）');
+  ok((await call(ED, 'reminders/' + rid, 'PUT', { advance: 14, _v: v0 })).status === 409, '提醒 API：舊版本存檔被擋（409）');
+  // 行事曆訂閱
+  const feed = (await call(ED, 'reminders/feed')).data.feed;
+  ok(feed && /^\/api\/cal\/[A-Za-z0-9_-]{20,40}\.ics$/.test(feed.path) && (await call(ED, 'reminders/feed')).data.feed.path === feed.path, '行事曆：取得固定的私密訂閱網址');
+  let cr = await fetch(BASE + feed.path);
+  let body = await cr.text();
+  ok(cr.status === 200 && (cr.headers.get('Content-Type') || '').startsWith('text/calendar') && body.includes('BEGIN:VEVENT'), '行事曆：不用登入可訂閱（text/calendar）');
+  ok(body.includes((cid.name || cid.ename)) && body.includes('農曆') && !body.includes('陳太太'), '行事曆：只有自己的提醒、對象用名片目前的姓名');
+  ok((await call(ED, 'reminders/feed')).data.feed.last_fetch > 0, '行事曆：記錄最後一次被抓取的時間');
+  ok((await fetch(BASE + '/api/cal/AAAAAAAAAAAAAAAAAAAAAAAAAAAA.ics')).status === 404, '行事曆：錯誤的網址 404');
+  const nf = (await call(ED, 'reminders/feed/reset', 'POST', {})).data.feed;
+  ok(nf.path !== feed.path && (await fetch(BASE + feed.path)).status === 404 && (await fetch(BASE + nf.path)).status === 200, '行事曆：重設網址後舊網址失效');
+  ok((await call(ED, 'reminders/' + rid, 'DELETE')).status === 200 && !(await (await fetch(BASE + nf.path)).text()).includes('中秋生日'), '提醒 API：刪除後行事曆也移除');
+  vwFeed = (await call(VW, 'reminders/feed')).data.feed.path;
+  ok((await fetch(BASE + vwFeed)).status === 200, '行事曆：檢視者也有自己的訂閱網址');
+  ok((await call(ED, 'audit')).status === 403 || (await call(ADMIN, 'audit')).data.logs.some(l => l.action === 'reminder_create'), '提醒 API：有操作紀錄');
+}
+
 // ---- 停用 ----
 await call(ADMIN, 'users/' + encodeURIComponent(VW), 'PUT', { status: 'disabled' });
 ok((await call(VW, 'cards')).status === 403, '停用後無法讀取');
 ok((await call(VW, 'apply', 'POST', { display: 'x' })).status === 403, '停用者不能自行重新申請');
+ok((await fetch(BASE + vwFeed)).status === 404, '行事曆：帳號停用後訂閱網址立即失效');
 r = await call(ADMIN, 'audit');
 ok(['user_apply', 'user_approve', 'card_create', 'card_update', 'card_delete', 'backup_restore'].every(a => r.data.logs.some(l => l.action === a)), '操作紀錄完整');
 

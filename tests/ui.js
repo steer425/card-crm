@@ -10,6 +10,7 @@ const BASE = process.env.BASE || 'http://localhost:8788';
 const FEATURES = [
   ['cards', '客戶名片：查詢與清單', ['#searchForm', '#cardList [data-lv-view]', '#cardList [data-lv-colbtn]', '#cardList [data-lv-exp]']],
   ['add', '新增客戶（相機、上傳照片、正反面）', ['#tab-add .scan-grid', '#btnCam', '#addSides .add-side[data-side=front]', '#addSides .add-side[data-side=back]']],
+  ['remind', '重要日期提醒（近期提醒、清單、新增、同步到 Google 行事曆）', ['#rmSoon', '#rmNew', '#rmCal', '#rmFind', '#rmList [data-lv-view]', '#rmList [data-lv-exp]']],
   ['myscan', '我的名片：名片掃描（拍照／上傳、AI 辨識、所有欄位、存檔）', ['#msCam', '#tab-myscan label[for=msFile]', '#msSides .add-side[data-side=front]', '#msGrid input[name=name]', '#msGrid input[name=fax]', '#msSave']],
   ['myedit', '我的名片：編輯名片（專屬連結、付費自訂連結名稱、照片、所有欄位、儲存／離開）', ['#meSlug code', '#meSlugIn', '#meImgs .mc-img[data-k=photo]', '#meGrid textarea[name=intro]', '#meSave', '#meLeave']],
   ['myline', '我的名片：LINE 名片（Flex 預覽、設定、分享）', ['#mlTheme .mc-sw', '#mlPrev .fx-bubble', '#mlShare', '#mlCopy', '#mlLink']],
@@ -89,6 +90,24 @@ for (const [label, opt] of [['電腦 1024', { viewport: { width: 1024, height: 7
     const saved = await p.evaluate(id => cards.find(c => c.id === id).img_front, cid);
     ok(!!saved && !(await p.isVisible('.fx-cv')), `${label}｜轉正／裁切：儲存後換成新圖片`);
     await p.evaluate(() => document.querySelectorAll('#modalRoot > *').forEach(m => m.remove()));
+    // 重要日期提醒（v1.20.0）：從名片展示「🔔 設定提醒」→ 農曆生日 → 儲存 → 清單、近期提醒、Google 行事曆
+    await p.evaluate(id => viewCard(id), cid); await p.waitForTimeout(300);
+    ok(await p.isVisible('.sc-wrap [data-rmd]'), `${label}｜名片展示：有「🔔 設定提醒」`);
+    await p.click('.sc-wrap [data-rmd]'); await p.waitForTimeout(300);
+    ok(await p.isVisible('#tab-remind') && await p.isVisible('.rm-form .rm-chip'), `${label}｜設定提醒：已選好這張名片`);
+    await p.click('.rm-form [data-cal="1"]');
+    const t = await p.evaluate(() => { const l = RemindCore.solarToLunar(RemindCore.addDays(rmToday(), 2)); return l; });
+    await p.selectOption('#rmMonth', String(t.m)); await p.selectOption('#rmDay', String(t.d)); await p.selectOption('#rmAdv', '3');
+    ok((await p.textContent('#rmPrev')).includes('2 天後'), `${label}｜設定提醒：農曆換算下一次日期（2 天後）`);
+    await p.click('.modal [data-y]'); await p.waitForTimeout(800);
+    ok(await p.isVisible('#rmSoon .rm-item') && await p.isVisible('#rmList .lv-bar'), `${label}｜重要日期提醒：存檔後出現在近期提醒與清單`);
+    ok(await p.isVisible('#remindBadge'), `${label}｜左側選單顯示快到的提醒數字`);
+    ok((await p.getAttribute('#rmSoon a[href*="calendar.google.com"]', 'href') || '').includes('action=TEMPLATE'), `${label}｜近期提醒：有「加入 Google 行事曆」連結`);
+    ok((await p.getAttribute('#rmSoon a[href*="line.me"]', 'href') || '').includes('line.me/R/share'), `${label}｜近期提醒：有「LINE 傳祝福」連結`);
+    await p.click('#rmCal'); await p.waitForTimeout(600);
+    ok(/\/api\/cal\/[A-Za-z0-9_-]+\.ics$/.test(await p.inputValue('#rmUrl')) && await p.isVisible('#rmGcal'), `${label}｜同步到 Google 行事曆：顯示訂閱網址與開啟按鈕`);
+    await p.click('.rm-cal [data-x]');
+    await p.evaluate(async () => { for (const r of rmData) await api('reminders/' + r.id, { method: 'DELETE' }); await rmLoad(); });
   }
   await ctx.close();
 }

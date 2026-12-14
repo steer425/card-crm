@@ -84,7 +84,8 @@
   <aside class="side" id="sideNav">
     <div class="side-g"><div class="side-h">名片</div>
       <button data-tab="cards" class="active"><i>📇</i><span>客戶名片</span></button>
-      <button data-tab="add" id="navAdd"><i>➕</i><span>新增客戶</span></button></div>
+      <button data-tab="add" id="navAdd"><i>➕</i><span>新增客戶</span></button>
+      <button data-tab="remind" id="navRemind"><i>🔔</i><span>重要日期提醒</span> <span class="badge hidden" id="remindBadge"></span></button></div>
     <div class="side-g"><div class="side-h">我的名片</div>
       <button data-tab="myscan" id="navMyScan"><i>📸</i><span>名片掃描</span></button>
       <button data-tab="myedit" id="navMyEdit"><i>🪪</i><span>編輯名片</span></button>
@@ -198,6 +199,18 @@
       <div class="toolbar"><input type="search" id="fvFind" placeholder="在我的最愛裡搜尋"><span class="stat" id="fvStat"></span></div>
       <div class="panel" id="favList"></div>
       <p class="muted" style="font-size:12px">在「公司查詢」選一家公司後按「☆ 加入我的最愛」就會出現在這裡。我的最愛只有你自己看得到。</p>
+    </div>
+
+    <!-- 重要日期提醒（v1.20.0，rules.md §13） -->
+    <div id="tab-remind" class="hidden">
+      <div class="panel pad" id="rmSoon"></div>
+      <div class="toolbar"><button class="btn pri" id="rmNew">＋ 新增提醒</button>
+        <input type="search" id="rmFind" placeholder="搜尋對象、公司、事項、備註">
+        <select id="rmKind" title="依提醒事項篩選"><option value="">全部事項</option><option value="birthday">🎂 生日</option><option value="anniversary">💍 結婚紀念日</option><option value="custom">📌 自訂</option></select>
+        <select id="rmRange" title="依日期篩選"><option value="">全部日期</option><option value="7">7 天內</option><option value="30">30 天內</option><option value="90">90 天內</option></select>
+        <span class="stat" id="rmStat"></span><span class="spacer"></span><button class="btn" id="rmCal">📅 同步到 Google 行事曆</button></div>
+      <div class="panel" id="rmList"></div>
+      <p class="muted" style="font-size:12px">提醒只有你自己看得到。對象可以從客戶名片選（也可以在名片展示按「🔔 設定提醒」），農曆生日會自動換算每年的國曆日期。「💬 LINE」開啟 LINE 選好友傳送祝福；「📅 Google」把這個日期加進 Google 行事曆，或按「同步到 Google 行事曆」一次訂閱全部提醒。</p>
     </div>
 
     <!-- 公司管理：聯絡狀態、備註 -->
@@ -512,5 +525,7 @@
 <script src="company.js"></script>
 <script src="mycard-kit.js"></script>
 <script src="mycard.js"></script>
+<script src="remind-core.js"></script>
+<script src="reminders.js"></script>
 </body>
 </html>
