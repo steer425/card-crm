@@ -259,7 +259,7 @@ async function enterApp(){
   buildAddForm();
   switchTab(location.hash.slice(1)||'cards');
   await loadCards(true);
-  loadTagDefs(); loadCompanyMeta();
+  loadTagDefs(); loadCompanyMeta(); rmInit();
   if(isAdmin()){ refreshPending(); if(typeof mcPlanBadge==='function') mcPlanBadge(); }
   setInterval(()=>{ if(document.visibilityState==='visible') syncNow(); },60000);
   document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') syncNow(); });
@@ -287,7 +287,7 @@ const syncNow=()=>{ loadCards(false); if(isAdmin()) refreshPending(); };
 function applyLocal(card,quiet){ const i=cards.findIndex(c=>c.id===card.id); if(i>=0) cards[i]=card; else cards.push(card); cardsRev++; if(quiet) return; buildCatFilter(); renderCards(); }
 
 /* ---------- 分頁籤 ---------- */
-const TABS=['cards','myscan','myedit','myline','myweb','mycards','companies','favs','comgmt','tagco','tags','cstatus','add','scan','review','history','users','data','audit'];
+const TABS=['cards','remind','myscan','myedit','myline','myweb','mycards','companies','favs','comgmt','tagco','tags','cstatus','add','scan','review','history','users','data','audit'];
 const TAB_HOOKS={};   // 其他檔案（scan.js）註冊：TAB_HOOKS.scan={enter(){},leave(){}}
 let curTab='';
 document.querySelectorAll('#sideNav button[data-tab]').forEach(b=>b.onclick=()=>{ switchTab(b.dataset.tab); document.body.classList.remove('nav-open'); });

@@ -141,7 +141,7 @@ function viewCard(id){
         <dt>最後修改</dt><dd class="muted">${esc(c._by||'')}　${esc(fmtTime(c._v))}</dd>
       </dl></div>
     </div>
-    <div class="foot"><span class="muted" style="margin-right:auto">鍵盤 ← → 可瀏覽個人照片</span><button class="btn" data-co>同公司名片</button>${canEdit()?'<button class="btn" data-e>編輯資料</button>':''}<button class="btn pri" data-x>關閉</button></div>`;
+    <div class="foot"><span class="muted" style="margin-right:auto">鍵盤 ← → 可瀏覽個人照片</span><button class="btn" data-co>同公司名片</button><button class="btn" data-rmd title="生日、結婚紀念日等重要日期提醒">🔔 設定提醒</button>${canEdit()?'<button class="btn" data-e>編輯資料</button>':''}<button class="btn pri" data-x>關閉</button></div>`;
     upgradeImgs(box);
   }
   async function setSlot(slot,file){
@@ -159,8 +159,9 @@ function viewCard(id){
     catch(e){ if(e.status===409||e.status===404) await loadCards(false); throw e; }
   }
   box.addEventListener('click',e=>{
-    const t=e.target.closest('[data-side],[data-flip],[data-ph],[data-go],[data-zoom],[data-up],[data-fix],[data-rm],[data-e],[data-x],[data-co]'); if(!t) return;
+    const t=e.target.closest('[data-side],[data-flip],[data-ph],[data-go],[data-zoom],[data-up],[data-fix],[data-rm],[data-e],[data-x],[data-co],[data-rmd]'); if(!t) return;
     if(t.dataset.co!==undefined){ m.remove(); openCompanyOf(id); return; }
+    if(t.dataset.rmd!==undefined){ m.remove(); rmForCard(id); return; }
     if(t.dataset.side!==undefined){ side=+t.dataset.side; render(); }
     else if(t.dataset.flip!==undefined){ side=1-side; render(); }
     else if(t.dataset.ph){ ph=(ph+ +t.dataset.ph+3)%3; render(); }
