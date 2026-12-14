@@ -206,6 +206,9 @@ async function scSetImage(k,src,guide){
     if(src instanceof Blob) src=await loadImageFile(src);
     const s=scSides[k]; s.orig=src; s.rot=0; s.raw=false; s.changed=true; s.id=''; s.guide=!!guide;
     scProcess(k); scanRender(); beep();
+    // 判斷文字方向（上下顛倒、橫躺），轉正後再顯示；使用者還可以用旋轉按鈕自己調整
+    const deg=await ImgFix.uprightDeg(s.canvas);
+    if(deg&&s.orig===src&&!s.rot){ s.rot=deg; scProcess(k); scanRender(); }
     if(scSides.front.canvas&&scSides.back.canvas) askUpload();
   }catch(e){ alertBox(e.message); }
 }
@@ -414,7 +417,7 @@ function scStopCam(){ cancelAnimationFrame(scRaf); if(scStream){scStream.getTrac
   $('#scCamBox').classList.add('hidden'); if(curTab==='scan') scanRender(); }
 $('#scCamOff').onclick=scStopCam;
 
-async function fixAndUpload(file){ const img=await loadImageFile(file), r=ImgFix.autoCorrect(img); return (await uploadCardImage(r.canvas,r.cropped?img:null)).id; }
+async function fixAndUpload(file){ const img=await loadImageFile(file), r=await ImgFix.process(img); return (await uploadCardImage(r.canvas,r.cropped||r.deg?img:null)).id; }
 
 /* ============ 暫存修改 ============ */
 let rvBatch='', rvItems=[], rvCur=null, rvDirty=false, rvOcrEdit=null;

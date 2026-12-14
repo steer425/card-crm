@@ -61,7 +61,7 @@ $('#msFile').onchange=async e=>{
   if(!files.length) return;
   if(!uploadOk(files,['image'],{maxFiles:want?1:2})) return;
   try{
-    const cvs=[]; for(const f of files){ const im=await loadImageFile(f); let c; try{ c=ImgFix.autoCorrect(im).canvas; }catch(x){ c=ImgFix.toCanvas(im); } cvs.push(c); }
+    const cvs=[]; for(const f of files){ const im=await loadImageFile(f); let c; try{ c=(await ImgFix.process(im)).canvas; }catch(x){ c=ImgFix.toCanvas(im); } cvs.push(c); }
     if(want) msSet(want,cvs[0]);
     else if(cvs.length===2){ msSet('front',cvs[0]); msSet('back',cvs[1]); }
     else msSet(!msSides.front?'front':!msSides.back?'back':'front',cvs[0]);
@@ -113,8 +113,8 @@ $('#msCam').onclick=async()=>{
     else if(t.dataset.shot!==undefined){
       if(!v.videoWidth) return;
       const c=document.createElement('canvas'); c.width=v.videoWidth; c.height=v.videoHeight; c.getContext('2d').drawImage(v,0,0);
-      try{ pending=ImgFix.autoCorrect(c).canvas; }catch(x){ pending=c; }
-      render();
+      t.disabled=true; t.textContent='自動裁切、轉正中…';
+      ImgFix.process(c).then(r=>{ pending=r.canvas; },()=>{ pending=c; }).then(render);
     }
     else if(t.dataset.retake!==undefined){ pending=null; render(); }
     else if(t.dataset.ok!==undefined){ got[step]=pending; pending=null; step=redo||step==='back'?'done':'back'; redo=false; render(); }
@@ -320,7 +320,7 @@ $('#meImgs').addEventListener('click',e=>{
   const i=document.createElement('input'); i.type='file'; i.accept='image/jpeg,image/png,image/webp';
   i.onchange=()=>busy(b,async()=>{ const f=[...i.files]; if(!f.length||!uploadOk(f,['image'],{maxFiles:1})) return;
     const im=await loadImageFile(f[0]); let src=im;
-    if(k!=='photo'){ try{ src=ImgFix.autoCorrect(im).canvas; }catch(x){} }
+    if(k!=='photo'){ try{ src=(await ImgFix.process(im)).canvas; }catch(x){} }
     meImgs[k]=await mcUploadImage(src); meDirty=true; meRenderImgs(); $('#meState').textContent='有尚未儲存的修改'; });
   i.click();
 });
