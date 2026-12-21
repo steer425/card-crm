@@ -1020,6 +1020,329 @@ ok(['user_apply', 'user_approve', 'card_create', 'card_update', 'card_delete', '
   await call(ED, 'tags/' + encodeURIComponent(tg), 'DELETE');
 }
 
+// ---- v1.21.0 企業名片管理（企業資料、加入 QR code、公司名片管理員、人員狀態、防偽標章、群組／個人分享、fmh）----
+{
+  const jpeg = i => { const b = new Uint8Array(1600); b[0] = 0xff; b[1] = 0xd8; b[2] = 0xff; b[3] = i; for (let k = 4; k < 1600; k++) b[k] = (k * 5 + i) % 256; return b; };
+  const pub = async (path) => { const res = await fetch(BASE + '/api/public/' + path); return { status: res.status, ct: res.headers.get('Content-Type'), data: (res.headers.get('Content-Type') || '').includes('json') ? await res.json() : null }; };
+  const O3 = `o3${uniq}@test.tw`, code = 't' + uniq;
+  await call(ADMIN, 'users/' + encodeURIComponent(VW), 'PUT', { status: 'approved', role: 'viewer' }); // 前面「停用」測試停用了 VW，這裡恢復
+  let r = await call(ADMIN, 'org');
+  const fmhId = Object.keys(r.data.names).find(k => r.data.names[k] === '新興科技未來股份有限公司');
+  ok(r.status === 200 && fmhId, '企業：已建立 fmh（新興科技未來股份有限公司）');
+  ok(r.data.mine && r.data.mine.org_id === fmhId && r.data.mine.role === 'admin', '企業：現有帳號加入 fmh，系統管理員同時是 fmh 的公司名片管理員');
+  ok((await call(ADMIN, 'cards')).data.cards.some(c => c._org === fmhId), '企業：現有客戶名片標記為 fmh 所有');
+  ok((await call(ED, 'org', 'POST', { code, names: [{ lang: 'zh-TW', name: 'x' }] })).status === 403, '企業：只有系統管理員可以新增企業');
+  ok((await call(ADMIN, 'org', 'POST', { code: 'Bad Code!', names: [{ lang: 'zh-TW', name: 'x' }] })).status === 400, '企業：代碼格式錯誤被擋');
+  ok((await call(ADMIN, 'org', 'POST', { code: 'fmh', names: [{ lang: 'zh-TW', name: 'x' }] })).status === 409, '企業：代碼重複被擋（全系統唯一）');
+  ok((await call(ADMIN, 'org', 'POST', { code, names: [] })).status === 400, '企業：沒填名稱被擋');
+  r = await call(ADMIN, 'org', 'POST', { code: code.toUpperCase(), names: [{ lang: 'zh-TW', name: '測試企業' + uniq }, { lang: 'en', name: 'Test Corp', abbr: 'TC' }] });
+  ok(r.status === 201 && r.data.id, '企業：系統管理員新增企業（代碼自動轉小寫）');
+  const oid = r.data.id;
+  let o = (await call(ADMIN, 'org/' + oid)).data;
+  ok(o.org.code === code && o.org.names.length === 2 && o.org.join_key && o.statuses.map(s => s.name).join() === '在職,留職停薪,已離職', '企業：多語名稱、加入金鑰、預設三個人員狀態');
+  ok(o.statuses.find(s => s.name === '已離職').card_active === false && o.statuses.find(s => s.name === '在職').card_active === true, '企業：「已離職」預設名片停用');
+  r = await call(ADMIN, 'org/' + oid, 'PUT', { ...o.org, addrs: [{ lang: 'zh-TW', label: '總公司', addr: '台北市信義區松仁路100號' }, { lang: 'en', label: 'HQ', addr: '100 Songren Rd., Taipei' }, { lang: 'ja', addr: '台北市信義区松仁路100号' }], tel: '02-1234-5678', taxid: '12345678', _v: o.org._v });
+  ok(r.status === 200 && r.data.org.addrs.length === 3 && r.data.org.addrs[1].lang === 'en', '企業：多語、多筆地址');
+  ok((await call(ADMIN, 'org/' + oid, 'PUT', { ...o.org, tel: 'x', _v: o.org._v })).status === 409, '企業：用舊版本存檔被擋（409）');
+  ok((await call(ADMIN, 'org/' + oid, 'PUT', { ...r.data.org, taxid: '123' })).status === 400, '企業：統一編號格式錯誤被擋');
+  // 組織：分公司（多語地址）、部門
+  r = await call(ADMIN, `org/${oid}/units`, 'POST', { type: 'branch', names: [{ lang: 'zh-TW', name: '台中分公司' }], addrs: [{ lang: 'zh-TW', addr: '台中市西屯區1號' }, { lang: 'en', addr: '1 Xitun, Taichung' }], tel: '04-1234' });
+  ok(r.status === 201 && r.data.units[0].type === 'branch' && r.data.units[0].addrs.length === 2, '組織：新增分公司（多語地址）');
+  const br = r.data.units[0];
+  r = await call(ADMIN, `org/${oid}/units`, 'POST', { type: 'dept', names: [{ lang: 'zh-TW', name: '業務部' }], parent_id: br.id });
+  const dept = r.data.units.find(u => u.type === 'dept');
+  ok(r.status === 201 && dept && dept.parent_id === br.id, '組織：分公司底下新增部門');
+  ok((await call(ADMIN, `org/${oid}/units/${br.id}`, 'PUT', { ...br, parent_id: dept.id, _v: br._v })).status === 400, '組織：不可以把單位放到自己底下');
+  // 加入：QR code（代碼＋金鑰）
+  ok((await pub(`org/${code}?k=wrong`)).status === 404, '加入：金鑰錯誤時公開頁回 404');
+  r = await pub(`org/${code}?k=${o.org.join_key}`);
+  ok(r.status === 200 && r.data.org.name === '測試企業' + uniq && !('join_key' in r.data.org), '加入：掃描 QR code 不用登入就看得到企業名稱');
+  // v1.22.0：核准帳號時會自動加入核准者的企業（fmh）；這裡先把 ED、VW 從 fmh 移除，才能測試用 QR code 加入別家企業
+  for (const e of [ED, VW]) await call(ADMIN, `org/${fmhId}/members/${encodeURIComponent(e)}`, 'DELETE');
+  ok((await call(ED, 'org/join', 'POST', { code, key: 'wrong' })).status === 404, '加入：金鑰錯誤不能加入');
+  ok((await call(ED, 'org/join', 'POST', { code, key: o.org.join_key })).status === 200, '加入：掃描 QR code 直接加入');
+  ok((await call(ED, 'org/join', 'POST', { code, key: o.org.join_key })).data.already === true, '加入：重複掃描不會重複加入');
+  ok((await call(VW, 'org/join', 'POST', { code, key: o.org.join_key })).status === 200, '加入：檢視者也可以加入');
+  const fk = (await call(ADMIN, 'org/' + fmhId)).data.org.join_key;
+  ok((await call(ED, 'org/join', 'POST', { code: 'fmh', key: fk })).status === 409, '加入：一個帳號同時只能屬於一家企業');
+  await call(ADMIN, 'users', 'POST', { email: O3, display: '第三人', role: 'viewer' });
+  ok((await call(ADMIN, `org/${fmhId}/members`)).data.members.some(m => m.email === O3 && !m.deleted), '人員：系統管理員直接新增的帳號自動加入自己的企業（v1.22.0）');
+  await call(ADMIN, `org/${fmhId}/members/${encodeURIComponent(O3)}`, 'DELETE');
+  ok((await call(O3, 'org/' + oid)).status === 404, '企業：不是這家企業的人看不到（404）');
+  ok((await call(ED, `org/${oid}/members`)).status === 403, '人員：一般人員不能管理');
+  // 公司名片管理員
+  let ms = (await call(ADMIN, `org/${oid}/members`)).data.members;
+  let m = ms.find(x => x.email === ED);
+  ok(m && m.join_via === 'qr' && m.status_id === o.statuses[0].id, '人員：加入後預設狀態「在職」');
+  ok((await call(ADMIN, `org/${oid}/members/${encodeURIComponent(ED)}`, 'PUT', { ...m, role: 'admin' })).status === 200, '人員：系統管理員指定公司名片管理員');
+  ok((await call(ED, `org/${oid}/members`)).status === 200 && (await call(ED, 'org/' + oid)).data.manage === true, '人員：公司名片管理員可以管理（不需要系統管理員角色）');
+  ok((await call(ED, `org/${oid}/members`, 'POST', { who: 'nobody-' + uniq })).status === 404, '人員：加入不存在的帳號被擋');
+  ok((await call(ED, `org/${oid}/members`, 'POST', { who: O3 })).status === 201, '人員：公司名片管理員用 Email 加入人員');
+  ms = (await call(ED, `org/${oid}/members`)).data.members; m = ms.find(x => x.email === VW);
+  r = await call(ED, `org/${oid}/members/${encodeURIComponent(VW)}`, 'PUT', { ...m, unit_id: dept.id, title: '專員', emp_no: 'A001', display: '陳小華' });
+  ok(r.status === 200, '人員：維護人員資料（部門、職稱、員工編號）');
+  ok((await call(ED, `org/${oid}/members/${encodeURIComponent(VW)}`, 'PUT', { ...m, title: '舊版' })).status === 409, '人員：用舊版本存檔被擋（409）');
+  // 人員狀態 CRUD（刪除只做標記）
+  r = await call(ED, `org/${oid}/statuses`, 'POST', { name: '外派', color: 'blue', card_active: true });
+  ok(r.status === 201 && r.data.statuses.some(s => s.name === '外派'), '人員狀態：新增');
+  ok((await call(ED, `org/${oid}/statuses`, 'POST', { name: '外派' })).status === 409, '人員狀態：同名被擋');
+  let st = r.data.statuses.find(s => s.name === '外派');
+  r = await call(ED, `org/${oid}/statuses/${st.id}`, 'PUT', { ...st, name: '外派中' });
+  ok(r.status === 200 && r.data.statuses.some(s => s.name === '外派中'), '人員狀態：修改');
+  r = await call(ED, `org/${oid}/statuses/${st.id}`, 'DELETE');
+  ok(r.status === 200 && r.data.statuses.find(s => s.id === st.id).deleted === true, '人員狀態：刪除只做標記（資料還在）');
+  r = await call(ED, `org/${oid}/statuses/${st.id}/restore`, 'POST', {});
+  ok(r.status === 200 && r.data.statuses.find(s => s.id === st.id).deleted === false, '人員狀態：可以還原');
+  // 名片審查 → 防偽標章
+  let mine = (await call(VW, 'my-card')).data;
+  const slug = mine.card.slug;
+  ok(mine.org && mine.org.org.id === oid && !mine.org.verified, '標章：我的名片顯示所屬企業，尚未審查');
+  if (!mine.card.published) mine = { card: (await call(VW, 'my-card', 'PUT', { published: true, _v: mine.card._v })).data.card };
+  ok((await call(VW, `org/${oid}/review`, 'POST', {})).status === 200, '標章：本人送公司審查');
+  ms = (await call(ED, `org/${oid}/members`)).data.members; m = ms.find(x => x.email === VW);
+  ok(m.review === 'pending' && m.card && m.card._cv, '標章：管理員看得到待審查的名片');
+  ok((await call(ED, `org/${oid}/review/${encodeURIComponent(VW)}`, 'PUT', { ok: false })).status === 400, '標章：退回一定要寫原因');
+  ok((await call(ED, `org/${oid}/review/${encodeURIComponent(VW)}`, 'PUT', { ok: true, _cv: 1 })).status === 409, '標章：審查時本人改過名片 → 409，要重新看過');
+  ok((await call(ED, `org/${oid}/review/${encodeURIComponent(VW)}`, 'PUT', { ok: true, _cv: m.card._cv })).status === 200, '標章：公司名片管理員核准');
+  let p = await pub('card/' + slug);
+  ok(p.status === 200 && p.data.card.badge && p.data.card.badge.org === '測試企業' + uniq && p.data.card.badge.en === 'Test Corp', '標章：公開網頁名片顯示公司認證標章');
+  ok(!JSON.stringify(p.data).includes(VW) && !JSON.stringify(p.data).includes(o.org.join_key), '標章：公開資料不含帳號 Email 與加入金鑰');
+  mine = (await call(VW, 'my-card')).data;
+  ok(mine.org.verified === true && mine.org.review === 'approved', '標章：我的名片顯示「已通過公司審查」');
+  r = await call(VW, 'my-card', 'PUT', { data: { ...mine.card.data, title: '自封總經理' }, _v: mine.card._v });
+  ok(r.status === 200 && r.data.org.verified === false && r.data.org.review === 'changed', '標章：核准後本人改了內容 → 標章失效，要重新送審');
+  ok(!(await pub('card/' + slug)).data.card.badge, '標章：內容改過後公開名片不再顯示標章（防偽）');
+  r = await call(VW, 'my-card', 'PUT', { data: { ...mine.card.data }, _v: r.data.card._v });
+  ok(r.data.org.verified === true, '標章：改回核准時的內容，標章恢復');
+  // logo
+  const lres = await fetch(BASE + `/api/org/${oid}/logo`, { method: 'POST', headers: { 'X-CRM': '1', 'X-Dev-Email': ED, 'Content-Type': 'image/jpeg' }, body: jpeg(3) });
+  const lj = await lres.json();
+  ok(lres.status === 200 && lj.logo, '企業：上傳 logo');
+  p = await pub('card/' + slug);
+  ok(p.data.card.badge.logo && (await fetch(BASE + p.data.card.badge.logo)).headers.get('Content-Type') === 'image/jpeg', '標章：顯示企業 logo（不用登入）');
+  // 離職 → 名片停用
+  o = (await call(ED, 'org/' + oid)).data;
+  const left = o.statuses.find(s => s.name === '已離職'), active = o.statuses.find(s => s.name === '在職');
+  ms = (await call(ED, `org/${oid}/members`)).data.members; m = ms.find(x => x.email === VW);
+  ok((await call(ED, `org/${oid}/members/${encodeURIComponent(VW)}`, 'PUT', { ...m, status_id: left.id })).status === 200, '離職：公司名片管理員設定人員已離職');
+  p = await pub('card/' + slug);
+  ok(p.status === 410 && p.data.disabled && /已停用/.test(p.data.error) && !p.data.card, '離職：網頁名片／LINE 名片顯示「此名片已停用」，不再回傳名片內容');
+  let html = await (await fetch(BASE + '/share/' + slug)).text();
+  ok(html.includes('此名片已停用') && !html.includes('陳小華'), '離職：/share 連結預覽也顯示已停用');
+  ok((await call(VW, 'my-card')).data.org.disabled === true, '離職：本人的我的名片顯示已被公司停用');
+  ok((await call(VW, `org/${oid}/review`, 'POST', {})).status === 400, '離職：名片停用的人不能送審');
+  ms = (await call(ED, `org/${oid}/members`)).data.members; m = ms.find(x => x.email === VW);
+  ok(m.left_at > 0, '離職：記錄離職時間');
+  ok((await call(ED, `org/${oid}/members/${encodeURIComponent(VW)}`, 'DELETE')).status === 200, '人員：移除（刪除標記）');
+  ms = (await call(ED, `org/${oid}/members`)).data.members;
+  ok(ms.find(x => x.email === VW).deleted === true, '人員：移除後資料還在（標記已移除）');
+  ok((await pub('card/' + slug)).status === 410, '離職：移除後名片仍維持停用（不會因為移除而恢復）');
+  ok((await call(ED, `org/${oid}/members/${encodeURIComponent(VW)}/restore`, 'POST', {})).status === 200, '人員：可以還原');
+  ms = (await call(ED, `org/${oid}/members`)).data.members; m = ms.find(x => x.email === VW);
+  await call(ED, `org/${oid}/members/${encodeURIComponent(VW)}`, 'PUT', { ...m, status_id: active.id });
+  p = await pub('card/' + slug);
+  ok(p.status === 200 && p.data.card.badge, '離職：改回「在職」後名片與標章恢復');
+  // 公司名片夾：群組／個人分享
+  ok((await call(O3, `org/${oid}/cards`)).data.cards.some(c => c.email === VW), '分享：預設分享給全公司（同事看得到）');
+  r = await call(ED, `org/${oid}/groups`, 'POST', { name: '業務群組', members: [ED, 'stranger@x.tw'] });
+  ok(r.status === 201 && r.data.groups[0].members.join() === ED, '分享：建立群組（非本企業的人自動排除）');
+  const g = r.data.groups[0];
+  ok((await call(O3, `org/${oid}/members/${encodeURIComponent(VW)}/share`, 'PUT', { mode: 'none' })).status === 403, '分享：不能改別人的分享設定');
+  ok((await call(VW, `org/${oid}/members/${encodeURIComponent(VW)}/share`, 'PUT', { mode: 'groups', groups: [g.id] })).status === 200, '分享：本人設定只分享給群組');
+  ok(!(await call(O3, `org/${oid}/cards`)).data.cards.some(c => c.email === VW), '分享：不在群組的人看不到');
+  await call(ED, `org/${oid}/groups/${g.id}`, 'PUT', { ...g, members: [ED, O3] });
+  ok((await call(O3, `org/${oid}/cards`)).data.cards.some(c => c.email === VW), '分享：加進群組後看得到');
+  ok((await call(ED, `org/${oid}/members/${encodeURIComponent(VW)}/share`, 'PUT', { mode: 'people', people: [ED] })).status === 200, '分享：公司名片管理員設定分享給指定個人');
+  ok(!(await call(O3, `org/${oid}/cards`)).data.cards.some(c => c.email === VW), '分享：沒被指定的人看不到');
+  await call(VW, `org/${oid}/members/${encodeURIComponent(VW)}/share`, 'PUT', { mode: 'people', people: [O3] });
+  const seen = (await call(O3, `org/${oid}/cards`)).data.cards.find(c => c.email === VW);
+  ok(seen && !seen.share && seen.verified === true, '分享：被指定的人看得到（含認證狀態，看不到分享設定）');
+  ok((await call(ED, `org/${oid}/groups/${g.id}`, 'DELETE')).status === 200 && (await call(ED, `org/${oid}/groups`)).data.groups.find(x => x.id === g.id).deleted, '分享：刪除群組只做標記');
+  // 重新產生金鑰 → 舊 QR code 失效
+  const nk = (await call(ED, `org/${oid}/key`, 'POST', {})).data.join_key;
+  ok(nk && nk !== o.org.join_key && (await pub(`org/${code}?k=${o.org.join_key}`)).status === 404, '加入：重新產生金鑰後舊 QR code 失效');
+  // 申請帳號時一併加入
+  const NU = `qj${uniq}`, RIP = { 'CF-Connecting-IP': `10.9.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` };
+  ok((await call(null, 'register', 'POST', { username: NU + 'x', password: 'abcd1234', display: '新人', email: NU + 'x@test.tw', join: { code, key: 'bad' } }, RIP)).status === 400, '加入：申請帳號時帶錯的金鑰被擋');
+  r = await call(null, 'register', 'POST', { username: NU, password: 'abcd1234', display: '新人', email: NU + '@test.tw', join: { code, key: nk } }, RIP);
+  ok(r.status === 201 && r.data.org && r.data.org.code === code, '加入：沒有帳號的人掃描後申請帳號並加入企業');
+  ms = (await call(ED, `org/${oid}/members`)).data.members;
+  ok(ms.some(x => x.email === NU + '@test.tw' && x.account === 'pending' && x.join_via === 'register'), '加入：管理員看得到新人（帳號待系統管理員核准）');
+  ok((await call(ADMIN, 'audit')).data.logs.some(l => l.action === 'org_review_approve') && (await call(ADMIN, 'audit')).data.logs.some(l => l.action === 'org_join'), '企業：有操作紀錄');
+  // 刪除企業（系統管理員）：標章消失、人員可再加入別家
+  ok((await call(ED, 'org/' + oid, 'DELETE')).status === 403, '企業：公司名片管理員不能刪除企業');
+  ok((await call(ADMIN, 'org/' + oid, 'DELETE')).status === 200, '企業：系統管理員刪除企業（刪除標記）');
+  p = await pub('card/' + slug);
+  ok(p.status === 200 && !p.data.card.badge, '企業：刪除後標章消失');
+  ok((await call(ADMIN, 'org', 'POST', { code, names: [{ lang: 'zh-TW', name: 'x' }] })).status === 409, '企業：刪除的企業代碼不能再被使用（防冒用）');
+  ok((await call(VW, 'org')).data.mine === null, '企業：企業刪除後人員不再屬於該企業');
+}
+
+// ---- v1.22.0 客戶名片依企業分開、維護人員、負責人、轉出、備份 ----
+{
+  const code2 = 'u' + uniq, A2 = `a2${uniq}@test.tw`, M2 = `m2${uniq}@test.tw`, V2 = `v2${uniq}@test.tw`, G2 = `g2${uniq}@test.tw`, NO = `no${uniq}@test.tw`;
+  let r = await call(ADMIN, 'org');
+  const fmhId = Object.keys(r.data.names).find(k => r.data.names[k] === '新興科技未來股份有限公司');
+  r = await call(ADMIN, 'org', 'POST', { code: code2, names: [{ lang: 'zh-TW', name: '分開測試' + uniq }] });
+  const o2 = r.data.id;
+  for (const e of [A2, M2, V2, G2, NO]) {
+    await call(ADMIN, 'users', 'POST', { email: e, display: e.slice(0, 2), role: 'viewer' });
+    await call(ADMIN, `org/${fmhId}/members/${encodeURIComponent(e)}`, 'DELETE');
+  }
+  for (const e of [A2, M2, V2, G2]) await call(ADMIN, `org/${o2}/members`, 'POST', { who: e, role: e === A2 ? 'admin' : 'member' });
+  const me2 = (await call(A2, 'me')).data.scope;
+  ok(me2.org === o2 && me2.admin && me2.edit && !me2.maint, '權限：公司名片管理員可以維護與管理本公司客戶名片');
+  ok((await call(M2, 'me')).data.scope.edit === false, '權限：一般人員預設只能查看');
+  const noScope = (await call(NO, 'me')).data.scope;
+  ok(noScope.org === '' && noScope.reason === 'no-org', '權限：沒有企業的人 scope 為空');
+  ok((await call(NO, 'cards')).data.cards.length === 0, '分開：沒有企業的人看不到任何客戶名片');
+  ok((await call(NO, 'cards', 'POST', { company: 'x', name: 'y' })).status === 403, '分開：沒有企業的人不能新增');
+  // 兩家企業各自編號，互相看不到
+  r = await call(A2, 'cards', 'POST', { company: '二號公司客戶' + uniq, name: '客戶甲', tags: '二號標籤' + uniq });
+  ok(r.status === 201 && r.data.card._org === o2, '分開：新名片屬於建立者的企業');
+  const c2 = r.data.card;
+  const fmhCards = (await call(ADMIN, 'cards')).data.cards;
+  ok(!fmhCards.some(c => c.company === '二號公司客戶' + uniq), '分開：fmh 看不到別家企業的客戶名片');
+  ok(!(await call(A2, 'cards')).data.cards.some(c => c._org === fmhId), '分開：別家企業看不到 fmh 的客戶名片');
+  const sameId = fmhCards.find(c => c.id === c2.id);
+  ok(!sameId || sameId.company !== c2.company, '分開：名片編號每家企業各自計算');
+  if (sameId) {
+    ok((await call(ADMIN, 'cards/' + c2.id, 'PUT', { ...sameId })).status === 200 && (await call(A2, 'cards')).data.cards.find(c => c.id === c2.id).company === c2.company, '分開：同編號修改 fmh 的名片不影響別家企業');
+  }
+  r = await call(A2, 'tags', 'POST', { name: '只在二號' + uniq });
+  ok(r.status === 201 && !(await call(ADMIN, 'tags')).data.tags.some(t => t.name === '只在二號' + uniq), '分開：標籤管理各企業分開');
+  const st2 = (await call(A2, 'contact-statuses')).data.statuses;
+  ok(st2.length === 5, '分開：新企業有自己的預設聯絡狀態');
+  ok((await call(A2, 'contact-statuses', 'POST', { name: '二號專屬' + uniq })).status === 201 && !(await call(ADMIN, 'contact-statuses')).data.statuses.some(x => x.name === '二號專屬' + uniq), '分開：聯絡狀態各企業分開');
+  ok((await call(A2, 'companies/k' + uniq, 'PUT', { name: '二號公司客戶' + uniq, status: '二號專屬' + uniq, note: '機密備註' })).status === 200, '分開：公司備註');
+  ok(!(await call(ADMIN, 'companies')).data.companies.some(x => x.note === '機密備註' && x.k === 'k' + uniq), '分開：公司聯絡狀態與備註各企業分開');
+  r = await call(A2, 'scan/batches', 'POST', { note: '二號批次' });
+  const b2 = r.data.batch.id;
+  ok(!(await call(ADMIN, 'scan/batches')).data.batches.some(b => b.id === b2) && (await call(ADMIN, 'scan/batches/' + encodeURIComponent(b2))).status === 404, '分開：掃描暫存批次各企業分開');
+  // 維護人員：個人、群組
+  ok((await call(M2, 'cards', 'POST', { company: 'x', name: 'y' })).status === 403, '維護：不是維護人員不能新增');
+  ok((await call(M2, `org/${o2}/editors`, 'PUT', { people: [M2] })).status === 403, '維護：一般人員不能設定維護人員');
+  ok((await call(A2, `org/${o2}/editors`, 'PUT', { people: [M2, NO] })).status === 400, '維護：非本公司人員不能指定');
+  r = await call(A2, `org/${o2}/editors`, 'PUT', { people: [M2] });
+  ok(r.status === 200 && (await call(A2, `org/${o2}`)).data.editors.people.includes(M2), '維護：公司名片管理員指定個人');
+  ok((await call(M2, 'me')).data.scope.edit && (await call(M2, 'cards', 'POST', { company: '維護新增' + uniq, name: 'z' })).status === 201, '維護：被指定的人可以新增客戶名片');
+  ok((await call(M2, 'backups')).status === 403, '維護：維護人員不能備份還原（只有管理員）');
+  r = await call(A2, `org/${o2}/groups`, 'POST', { name: '業務群' + uniq, members: [G2] });
+  const gid = (r.data.groups || []).find(g => g.name === '業務群' + uniq)?.id || r.data.group?.id || r.data.id;
+  ok(!!gid, '維護：建立群組');
+  ok((await call(G2, 'cards', 'POST', { company: 'g', name: 'g' })).status === 403, '維護：群組成員還沒被指定前不能新增');
+  await call(A2, `org/${o2}/editors`, 'PUT', { people: [M2], groups: [gid] });
+  ok((await call(G2, 'me')).data.scope.edit === true, '維護：指定群組後群組成員可以維護');
+  // 負責人
+  ok((await call(M2, 'cards/owner', 'POST', { ids: [c2.id], owner: V2 })).status === 403, '負責人：維護人員不能指定（只有管理員）');
+  ok((await call(A2, 'cards/owner', 'POST', { ids: [c2.id], owner: ADMIN })).status === 400, '負責人：必須是本公司人員');
+  r = await call(A2, 'cards/owner', 'POST', { ids: [c2.id], owner: V2 });
+  let cv = (await call(V2, 'cards')).data.cards.find(c => c.id === c2.id);
+  ok(r.status === 200 && r.data.changed === 1 && cv.owner === V2, '負責人：公司名片管理員指定負責人');
+  r = await call(V2, 'cards/' + c2.id, 'PUT', { ...cv, title: '負責人改的' });
+  ok(r.status === 200 && r.data.card.owner === V2, '負責人：負責人（檢視者）可以修改自己負責的名片，負責人欄不會被一般編輯改掉');
+  ok((await call(V2, 'cards/' + c2.id, 'DELETE')).status === 403, '負責人：負責人不能刪除（需維護人員）');
+  const other = (await call(A2, 'cards')).data.cards.find(c => c.company === '維護新增' + uniq);
+  ok((await call(V2, 'cards/' + other.id, 'PUT', { ...other, title: 'x' })).status === 403, '負責人：不是自己負責的名片不能改');
+  // 人員狀態停用（例如已離職）→ 看不到客戶名片
+  const sts = (await call(A2, `org/${o2}`)).data.statuses, left = sts.find(x => x.name === '已離職');
+  const mv = (await call(A2, `org/${o2}/members`)).data.members.find(m => m.email === M2);
+  await call(A2, `org/${o2}/members/${encodeURIComponent(M2)}`, 'PUT', { ...mv, status_id: left.id, _v: mv._v });
+  ok((await call(M2, 'me')).data.scope.reason === 'inactive' && (await call(M2, 'cards')).data.cards.length === 0, '權限：人員狀態「已離職」後看不到客戶名片');
+  // 備份（公司名片管理員）：只備份本公司
+  r = await call(A2, 'backups', 'POST', {});
+  ok(r.status === 201 && r.data.count === (await call(A2, 'cards')).data.cards.length, '備份：公司名片管理員備份本公司的客戶名片');
+  const bid = r.data.id;
+  ok(!(await call(ADMIN, 'backups')).data.backups.some(b => b.id === bid), '備份：別家企業看不到這份備份');
+  ok((await call(ADMIN, 'backups/' + bid)).status === 404 && (await call(ADMIN, `backups/${bid}/restore`, 'POST', {})).status === 404, '備份：別家企業不能下載、還原');
+  ok((await call(A2, 'backups/' + bid)).data.cards.some(c => c.id === c2.id), '備份：下載備份');
+  // 轉出：移轉給別家企業
+  const fk = (await call(ADMIN, 'org/' + fmhId)).data.org.join_key;
+  ok((await call(A2, 'cards/transfer', 'POST', { ids: [c2.id], code: 'fmh', key: 'wrong' })).status === 404, '轉出：金鑰錯誤被擋');
+  ok((await call(G2, 'cards/transfer', 'POST', { ids: [c2.id], code: 'fmh', key: fk })).status === 403, '轉出：維護人員不能轉出（只有管理員）');
+  const fmhBefore = (await call(ADMIN, 'cards')).data.cards.length;
+  r = await call(A2, 'cards/transfer', 'POST', { ids: [c2.id], code: 'fmh', key: fk });
+  ok(r.status === 200 && r.data.moved === 1 && r.data.preBackup, '轉出：輸入對方企業代碼＋金鑰後轉出（先自動備份）');
+  const moved = (await call(ADMIN, 'cards')).data.cards.find(c => c.company === '二號公司客戶' + uniq);
+  ok(moved && moved._org === fmhId && !moved.owner && (await call(ADMIN, 'cards')).data.cards.length === fmhBefore + 1, '轉出：對方企業收到名片（負責人清空）');
+  ok(!r.data.renamed.length || moved.id === r.data.renamed[0].to, '轉出：對方已有同編號時自動換新編號');
+  ok(!(await call(A2, 'cards')).data.cards.some(c => c.id === c2.id), '轉出：本公司這邊不再有這張名片');
+  ok((await call(A2, 'audit')).status === 403 && (await call(ADMIN, 'audit')).data.logs.some(l => l.action === 'card_transfer'), '轉出：有操作紀錄');
+  // 清理：把轉進 fmh 的測試名片刪掉
+  await call(ADMIN, 'cards/' + moved.id, 'DELETE');
+  // 系統管理員把角色改成編輯者 → 同步成為所屬企業的維護人員
+  await call(ADMIN, 'users/' + encodeURIComponent(V2), 'PUT', { role: 'editor' });
+  ok((await call(A2, `org/${o2}`)).data.editors.people.includes(V2), '維護：帳號角色改成編輯者時同步成為企業的維護人員');
+  await call(ADMIN, 'org/' + o2, 'DELETE');
+}
+
+// ---- v1.23.0 客戶名片相關日期、公司專案管理 ----
+{
+  const code3 = 'p' + uniq, A3 = `a3${uniq}@test.tw`, E3 = `e3${uniq}@test.tw`, V3 = `v3${uniq}@test.tw`;
+  let r = await call(ADMIN, 'org');
+  const fmhId = Object.keys(r.data.names).find(k => r.data.names[k] === '新興科技未來股份有限公司');
+  const o3 = (await call(ADMIN, 'org', 'POST', { code: code3, names: [{ lang: 'zh-TW', name: '專案測試' + uniq }] })).data.id;
+  for (const e of [A3, E3, V3]) { await call(ADMIN, 'users', 'POST', { email: e, display: e.slice(0, 2), role: 'viewer' }); await call(ADMIN, `org/${fmhId}/members/${encodeURIComponent(e)}`, 'DELETE'); }
+  for (const e of [A3, E3, V3]) await call(ADMIN, `org/${o3}/members`, 'POST', { who: e, role: e === A3 ? 'admin' : 'member' });
+  const c = (await call(A3, 'cards', 'POST', { company: '日期測試公司', name: '壽星' })).data.card;
+  // 相關日期
+  ok((await call(V3, 'card-dates', 'POST', { card_id: c.id, kind: 'birthday', month: 5, day: 20 })).status === 403, '相關日期：只能查看的人不能新增');
+  ok((await call(A3, 'card-dates', 'POST', { card_id: c.id, kind: 'birthday', month: 2, day: 30 })).status === 400, '相關日期：日期不正確被擋');
+  ok((await call(A3, 'card-dates', 'POST', { card_id: 'nope', kind: 'birthday', month: 5, day: 20 })).status === 404, '相關日期：名片不存在被擋');
+  r = await call(A3, 'card-dates', 'POST', { card_id: c.id, kind: 'birthday', month: 5, day: 20, year: 1980, note: '喜歡茶' });
+  ok(r.status === 201 && r.data.date.year === 1980, '相關日期：維護人員新增生日');
+  const d1 = r.data.date;
+  r = await call(A3, 'card-dates', 'POST', { card_id: c.id, kind: 'custom', title: '公司成立紀念日', month: 8, day: 15, lunar: true });
+  ok(r.status === 201 && r.data.date.lunar === true, '相關日期：農曆特殊紀念日');
+  ok((await call(A3, 'card-dates', 'POST', { card_id: c.id, kind: 'custom', month: 8, day: 15 })).status === 400, '相關日期：特殊紀念日要有名稱');
+  ok((await call(V3, 'card-dates?card=' + c.id)).data.dates.length === 2, '相關日期：全公司都看得到（共用）');
+  ok((await call(ADMIN, 'card-dates')).data.dates.every(d => d.card_id !== c.id || d.id !== d1.id), '相關日期：別家企業看不到');
+  ok((await call(A3, 'card-dates/' + d1.id, 'PUT', { ...d1, day: 21, _v: d1._v - 1 })).status === 409, '相關日期：用舊版本修改被擋（409）');
+  r = await call(A3, 'card-dates/' + d1.id, 'PUT', { ...d1, day: 21 });
+  ok(r.status === 200 && r.data.date.day === 21, '相關日期：修改');
+  // 負責人可以維護自己負責名片的日期
+  await call(A3, 'cards/owner', 'POST', { ids: [c.id], owner: V3 });
+  ok((await call(V3, 'card-dates', 'POST', { card_id: c.id, kind: 'anniversary', month: 10, day: 10 })).status === 201, '相關日期：名片負責人可以新增');
+  ok((await call(A3, 'card-dates/' + d1.id + '?v=' + r.data.date._v, 'DELETE')).status === 200 && (await call(A3, 'card-dates?card=' + c.id)).data.dates.length === 2, '相關日期：刪除（標記）');
+  // 專案
+  r = await call(V3, 'projects');
+  ok(r.status === 200 && r.data.statuses.map(s => s.name).join() === '規劃中,進行中,暫停,已完成,已取消' && !r.data.can.create, '專案：預設五個專案狀態；一般人員不能新增');
+  ok((await call(V3, 'projects', 'POST', { name: 'x' })).status === 403, '專案：一般人員不能新增');
+  ok((await call(A3, 'projects', 'POST', { name: '' })).status === 400, '專案：名稱必填');
+  ok((await call(A3, 'projects', 'POST', { name: 'x', start_date: '2026-05-01', end_date: '2026-04-01' })).status === 400, '專案：結束早於開始被擋');
+  ok((await call(A3, 'projects', 'POST', { name: 'x', status: '沒有這個' })).status === 400, '專案：狀態要先定義');
+  r = await call(A3, 'projects', 'POST', { name: '智慧醫療專案', code: 'P-01', start_date: '2026-01-01', end_date: '2026-12-31', status: '進行中', editors: { people: [E3] }, cards: [c.id, 'nope'] });
+  ok(r.status === 201 && !r.data.project.product && r.data.project.cards.join() === c.id && r.data.project.editors.people[0] === E3, '專案：新增（起訖、狀態、維護人員；不存在的名片自動略過）');
+  const p1 = r.data.project;
+  r = await call(A3, 'projects', 'POST', { name: '名片 CRM 產品', start_date: '2025-06-01', status: '進行中' });
+  ok(r.status === 201 && r.data.project.product === true, '專案：不填結束日期＝產品');
+  ok((await call(V3, 'projects/' + p1.id, 'PUT', { ...p1, status: '暫停' })).status === 403, '專案：不是維護人員不能修改');
+  r = await call(E3, 'projects/' + p1.id, 'PUT', { ...p1, status: '暫停', editors: { people: [E3, V3] } });
+  ok(r.status === 200 && r.data.project.status === '暫停' && r.data.project.status_at > 0 && r.data.project.editors.people.join() === E3, '專案：維護人員可以改狀態，但不能改維護人員');
+  ok((await call(E3, 'projects/' + p1.id, 'PUT', { ...p1, status: '進行中' })).status === 409, '專案：用舊版本修改被擋（409）');
+  ok((await call(V3, 'projects')).data.projects.find(p => p.id === p1.id).can_edit === false && (await call(E3, 'projects')).data.projects.find(p => p.id === p1.id).can_edit === true, '專案：清單標示誰可以編輯');
+  ok(!(await call(ADMIN, 'projects')).data.projects.some(p => p.id === p1.id), '專案：別家企業看不到');
+  // 專案狀態
+  ok((await call(E3, 'projects/statuses', 'POST', { name: '驗收中' })).status === 403, '專案狀態：只有公司名片管理員可以管理');
+  r = await call(A3, 'projects/statuses', 'POST', { name: '驗收中', color: 'purple' });
+  ok(r.status === 201 && r.data.statuses.some(s => s.name === '驗收中'), '專案狀態：新增');
+  ok((await call(A3, 'projects/statuses', 'POST', { name: '驗收中' })).status === 409, '專案狀態：名稱重複被擋');
+  const ps = r.data.statuses.find(s => s.name === '暫停');
+  r = await call(A3, 'projects/statuses/' + ps.id, 'PUT', { ...ps, name: '暫緩' });
+  ok(r.status === 200 && (await call(A3, 'projects')).data.projects.find(p => p.id === p1.id).status === '暫緩', '專案狀態：改名時專案一起改');
+  r = await call(A3, 'projects/statuses/' + ps.id, 'DELETE');
+  ok(r.data.statuses.find(s => s.id === ps.id).deleted === true && (await call(A3, 'projects')).data.projects.find(p => p.id === p1.id).status === '暫緩', '專案狀態：刪除只做標記，專案上的狀態照樣顯示');
+  ok((await call(A3, 'projects/statuses/' + ps.id + '/restore', 'POST', {})).data.statuses.find(s => s.id === ps.id).deleted === false, '專案狀態：還原');
+  // 刪除、還原
+  ok((await call(E3, 'projects/' + p1.id, 'DELETE')).status === 403, '專案：維護人員不能刪除');
+  ok((await call(A3, 'projects/' + p1.id, 'DELETE')).status === 200 && !(await call(A3, 'projects')).data.projects.some(p => p.id === p1.id), '專案：刪除（標記）');
+  ok((await call(A3, 'projects?deleted=1')).data.projects.some(p => p.id === p1.id && p.deleted), '專案：管理員看得到已刪除的');
+  ok((await call(A3, 'projects/' + p1.id + '/restore', 'POST', {})).status === 200, '專案：還原');
+  ok((await call(ADMIN, 'audit')).data.logs.some(l => l.action === 'project_create') && (await call(ADMIN, 'audit')).data.logs.some(l => l.action === 'card_date_create'), '專案、相關日期：有操作紀錄');
+  ok((await call(`np${uniq}@test.tw`, 'projects')).status === 403, '專案：未核准者不能用');
+  await call(ADMIN, 'org/' + o3, 'DELETE');
+}
+
 // ---- 清空資料庫（最後才做；做完從清空前備份還原）----
 {
   const before = (await call(ADMIN, 'wipe')).data;
@@ -1027,11 +1350,12 @@ ok(['user_apply', 'user_approve', 'card_create', 'card_update', 'card_delete', '
   ok((await call(ED, 'wipe', 'POST', { confirm: '清空資料庫' })).status === 403, '清空：編輯者不能清空');
   ok((await call(ADMIN, 'wipe', 'POST', { confirm: '清空' })).status === 400, '清空：確認文字不對被拒');
   const sample = (await call(ADMIN, 'cards')).data.cards.find(c => c.img_front);
+  const imgBefore = (await call(ADMIN, 'images/stats')).data.count;
   r = await call(ADMIN, 'wipe', 'POST', { confirm: '清空資料庫' });
   ok(r.status === 200 && r.data.cards === before.cards && r.data.preWipeBackup, '清空：執行成功並先自動備份');
   const now = (await call(ADMIN, 'wipe')).data;
   ok(now.cards === 0 && now.batches === 0 && now.items === 0, '清空：名片與掃描暫存都清空');
-  ok(now.images === before.images, '清空：沒勾選時圖片保留');
+  ok((await call(ADMIN, 'images/stats')).data.count === imgBefore, '清空：沒勾選時圖片保留');
   ok((await call(ADMIN, 'me')).data.user.role === 'admin' && (await call(ED, 'me')).data.user.status === 'approved', '清空：帳號保留');
   ok((await call(ED, 'cards')).data.cards.length === 0, '清空：其他人也看不到名片');
   const bk = (await call(ADMIN, 'backups')).data.backups.find(x => x.id === r.data.preWipeBackup);

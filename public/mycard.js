@@ -3,17 +3,17 @@
    我的名片是個人的資料（rules.md §8、§9）：只有本人看得到、改得到；伺服器 /api/my-card 只讀寫登入者自己的那一張。
    依賴 app.js（api、esc、toast、alertBox、busy…）、showcase.js（圖片工具）、scan.js（aiRead、ocrRecognize…）、mycard-kit.js。 */
 const MK=MyCardKit;
-let mc=null, mcSettings={liff_id:'',pay_note:''}, mcLoading=null;
+let mc=null, mcSettings={liff_id:'',pay_note:''}, mcLoading=null, mcOrg=null;   // mcOrg：所屬企業與公司認證狀態（v1.21.0）
 const MC_GROUPS={base:'基本資料',contact:'聯絡方式',social:'社群',more:'介紹'};
 
 async function mcLoad(force){
   if(mc&&!force) return mc;
-  if(!mcLoading) mcLoading=api('my-card').then(r=>{ mc=r.card; mcSettings=r.settings||mcSettings; return mc; }).finally(()=>{ mcLoading=null; });
+  if(!mcLoading) mcLoading=api('my-card').then(r=>{ mc=r.card; mcSettings=r.settings||mcSettings; mcOrg=r.org||null; return mc; }).finally(()=>{ mcLoading=null; });
   return mcLoading;
 }
 // 存檔：patch 可含 data、images、web、line、published。別的裝置先改過會回 409
 async function mcSave(patch){
-  try{ const r=await api('my-card',{method:'PUT',body:{...patch,_v:mc._v}}); mc=r.card; return mc; }
+  try{ const r=await api('my-card',{method:'PUT',body:{...patch,_v:mc._v}}); mc=r.card; if(r.org!==undefined) mcOrg=r.org; return mc; }
   catch(e){ if(e.status===409){ await mcLoad(true); throw new Error(e.message+'（已重新載入最新的內容）'); } throw e; }
 }
 // 給共用元件用的卡片物件：依網頁名片的「公開欄位」過濾（與伺服器公開端點相同）
@@ -22,7 +22,9 @@ function mcKitCard(src){
   MK.FIELDS.forEach(f=>{ if(m.data[f.k]&&show[f.k]!==false) data[f.k]=m.data[f.k]; });
   MK.IMGS.forEach(f=>{ if(m.data[f.k]&&show[f.k]!==false) imgs[f.k]=true; });
   const line={...m.line}; if(line.hero!=='none'&&!imgs[line.hero]) line.hero='none';
-  return {slug:m.slug,data,imgs,web:m.web,line,liff_id:mcSettings.liff_id};
+  // 公司認證標章（與伺服器公開端點相同的條件：已核准、內容沒改過、名片有效）
+  const badge=mcOrg&&mcOrg.verified&&mcOrg.org?{org:mcOrg.org.name,en:mcOrg.org.en,code:mcOrg.org.code,logo:mcOrg.org.logo?`/api/public/org-logo/${mcOrg.org.id}?v=${mcOrg.org.logo_v}`:'',at:mcOrg.rv_at}:null;
+  return {slug:m.slug,data,imgs,web:m.web,line,liff_id:mcSettings.liff_id,badge};
 }
 const mcImgUrl=k=>mc.data[k]?imgUrl(mc.data[k]):'';
 const mcShareUrl=()=>location.origin+'/share/'+mc.slug;
@@ -309,7 +311,7 @@ function meRenderImgs(){
 }
 function meRender(){
   meImgs={}; meDirty=false;
-  meRenderSlug(); meRenderImgs();
+  meRenderSlug(); meRenderImgs(); if(typeof meRenderOrg==='function') meRenderOrg();
   $('#meGrid').innerHTML=mcFormHtml(mc.data); $('#meErr').textContent=''; $('#meState').textContent='';
 }
 $('#meForm').addEventListener('input',()=>{ meDirty=true; $('#meState').textContent='有尚未儲存的修改'; });

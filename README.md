@@ -1,6 +1,6 @@
 # card-crm
 
-FutureMed Custom Relationship Management：名片客戶管理雲端版。目前版本：v1.20.0（畫面左上角，點版本號可看更新紀錄）。
+FutureMed Custom Relationship Management：名片客戶管理雲端版。目前版本：v1.23.0（畫面左上角，點版本號可看更新紀錄）。
 
 - 前端：`public/`（純 HTML + JS，無建置步驟）
 - 後端：Cloudflare Workers（`src/worker.js`：`/api/*` → `lib/api.js`，其餘由 `public/` 靜態資源提供），設定在 `wrangler.jsonc`
@@ -37,6 +37,9 @@ FutureMed Custom Relationship Management：名片客戶管理雲端版。目前�
 | 清空資料庫 | 管理員限定：須先下載名片 JSON、輸入「清空資料庫」確認；刪除全部名片（含標籤）與掃描暫存，帳號、備份、操作紀錄保留；清空前自動備份（類型「清空前」）；圖片可選擇一併刪除 |
 | 我的帳號／重設密碼 | 每人可設定帳號名稱與修改密碼；管理員可重設密碼（產生臨時密碼，對方登入後必須改） |
 | 我的名片 | 每個帳號自己的名片（`my_cards` 表，`lib/mycard.js`、`public/mycard.js`）：名片掃描（AI 辨識）、編輯名片（所有欄位、照片、8 碼專屬連結名稱；付費方案可自訂）、LINE 名片（Flex Message，經 `/liff` 頁用 `liff.shareTargetPicker` 傳送）、網頁名片（公開頁 `/share/<連結名稱>`，vCard、QR code）。管理員在「名片方案管理」設定付費方案、LIFF ID、收費說明 |
+| 企業名片管理 | `lib/org.js`、`public/org.js`：企業資料（多語名稱、logo、多語多筆地址、分公司、部門）、唯一企業代碼與加入 QR code（`/join` 頁，代碼＋金鑰）、公司名片管理員、人員狀態（可自訂、刪除只做標記、名片停用＝網頁／LINE 名片顯示「此名片已停用」）、名片審查與公司認證防偽標章、公司名片夾（全公司／群組／個人分享）。v1.21.0 起現有帳號與客戶名片屬於 fmh（新興科技未來股份有限公司） |
+| 客戶名片屬於企業 | v1.22.0：客戶名片、掃描暫存、標籤、聯絡狀態、公司資料、備份依企業分開（`cardScope`）；公司名片管理員指定客戶名片維護人員（群組／個人）、指定負責人、轉出給別家企業、企業備份還原 |
+| 相關日期、專案管理 | `lib/projects.js`、`public/projects.js`（v1.23.0）：客戶名片相關日期（全公司共用、可加入我的提醒）、公司專案管理（起訖、沒結束日＝產品、自訂狀態、維護人員、相關客戶名片） |
 | 操作紀錄 | 新增、修改、刪除、匯入、審核、備份、還原、登入、登入失敗、改密碼全部留紀錄 |
 
 ## Cloudflare 設定（一次性）

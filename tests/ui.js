@@ -8,13 +8,21 @@ const { chromium } = require('playwright');
 const BASE = process.env.BASE || 'http://localhost:8788';
 // [分頁, 功能名稱, 必須看得到的元素（CSS selector）]
 const FEATURES = [
-  ['cards', '客戶名片：查詢與清單', ['#searchForm', '#cardList [data-lv-view]', '#cardList [data-lv-colbtn]', '#cardList [data-lv-exp]']],
+  ['cards', '客戶名片：查詢與清單', ['#searchForm', '#cardList [data-lv-view]', '#cardList [data-lv-colbtn]', '#cardList [data-lv-exp]', '#btnBulkOwner', '#btnTransfer']],
   ['add', '新增客戶（相機、上傳照片、正反面）', ['#tab-add .scan-grid', '#btnCam', '#addSides .add-side[data-side=front]', '#addSides .add-side[data-side=back]']],
   ['remind', '重要日期提醒（近期提醒、清單、新增、同步到 Google 行事曆）', ['#rmSoon', '#rmNew', '#rmCal', '#rmFind', '#rmList [data-lv-view]', '#rmList [data-lv-exp]']],
+  ['cdates', '客戶相關日期（全公司共用、加入我的提醒）', ['#cdFind', '#cdRange', '#cdKindF', '#cdList [data-lv-view]', '#cdList [data-lv-exp]']],
+  ['projects', '專案管理（起訖、產品、狀態、維護人員、相關客戶、專案狀態）', ['#pjFind', '#pjType', '#pjStatusF', '#pjNew', '#pjStatusMgr', '#pjList [data-lv-view]', '#pjList [data-lv-exp]']],
   ['myscan', '我的名片：名片掃描（拍照／上傳、AI 辨識、所有欄位、存檔）', ['#msCam', '#tab-myscan label[for=msFile]', '#msSides .add-side[data-side=front]', '#msGrid input[name=name]', '#msGrid input[name=fax]', '#msSave']],
-  ['myedit', '我的名片：編輯名片（專屬連結、付費自訂連結名稱、照片、所有欄位、儲存／離開）', ['#meSlug code', '#meSlugIn', '#meImgs .mc-img[data-k=photo]', '#meGrid textarea[name=intro]', '#meSave', '#meLeave']],
+  ['myedit', '我的名片：編輯名片（公司認證、專屬連結、付費自訂連結名稱、照片、所有欄位、儲存／離開）', ['#meOrg #meOrgFill', '#meSlug code', '#meSlugIn', '#meImgs .mc-img[data-k=photo]', '#meGrid textarea[name=intro]', '#meSave', '#meLeave']],
   ['myline', '我的名片：LINE 名片（Flex 預覽、設定、分享）', ['#mlTheme .mc-sw', '#mlPrev .fx-bubble', '#mlShare', '#mlCopy', '#mlLink']],
   ['myweb', '我的名片：網頁名片（公開、顏色、公開欄位、預覽）', ['#mwPub', '#mwShow input', '#mwPrev .wc', '#mwSave', '#mwOpen']],
+  ['org', '企業資料（多語名稱、logo、多語地址、分公司、企業代碼、加入 QR code；系統管理員：企業清單、新增企業）', ['#orgMain .org-prof', '#orgEdit', '#orgLogo', '#orgQrBox svg', '#orgQrBox [data-qrnew]', '#orgNew', '#orgListBox [data-lv-view]', '#orgEdPanel #orgEdSet']],
+  ['orgcards', '公司名片夾（同事名片、群組／個人分享設定）', ['#ocFind', '#ocMyShare', '#ocList [data-lv-view]', '#ocList [data-lv-exp]']],
+  ['orgppl', '組織與人員（分公司、部門、人員資料、狀態、移除／還原、加入人員、QR code）', ['#ouNewBranch', '#ouNewDept', '#ouDel', '#opFind', '#opDel', '#opQr', '#opAdd', '#opList [data-lv-view]', '#opList [data-opedit]']],
+  ['orgrev', '名片審查（核准／退回／撤銷標章）', ['#orvState', '#orvList [data-lv-view]']],
+  ['orgstat', '人員狀態管理（CRUD、刪除標記、還原、名片停用）', ['#osNew', '#osDel', '#osList tbody tr', '#osList [data-osedit]']],
+  ['orggrp', '分享群組（CRUD、刪除標記）', ['#ogNew', '#ogDel', '#ogList [data-lv-view]']],
   ['companies', '公司查詢（含我的最愛按鈕）', ['#coSearch', '#coTree li', '#coFav']],
   ['favs', '我的最愛', ['#favList .lv-bar']],
   ['comgmt', '公司管理（聯絡狀態）', ['#comList tbody tr', '#cmStatus']],
@@ -67,6 +75,57 @@ for (const [label, opt] of [['電腦 1024', { viewport: { width: 1024, height: 7
     ok((await p.$eval('#sideNav', e => e.getBoundingClientRect().width)) < 80, `${label}｜左側選單可收合`);
     await p.click('#navToggle');
     ok(await p.isVisible('#shortcuts #btnShortcuts'), `${label}｜標題區有捷徑管理`);
+    // v1.23.0 專案管理、相關日期：新增專案（沒有結束日期＝產品）→ 加相關客戶 → 名片展示看得到相關專案與相關日期
+    await p.click('#sideNav button[data-tab=projects]'); await p.waitForTimeout(500);
+    await p.click('#pjNew'); await p.waitForTimeout(400);
+    const pjName = 'UI 產品 ' + Date.now().toString(36);
+    await p.fill('.modal #pjName', pjName); await p.fill('.modal #pjEnd', '');
+    const first = await p.evaluate(() => cards[0]);
+    await p.fill('.modal #pjCardFind', first.name || first.company); await p.waitForTimeout(300);
+    await p.click('.modal #pjPick [data-pick]'); await p.waitForTimeout(200);
+    ok(await p.isVisible('.modal #pjCards .pj-card') && await p.isVisible('.modal [data-ped=people]'), `${label}｜專案：搜尋加入相關客戶、勾選維護人員`);
+    await p.click('.modal [data-y]'); await p.waitForTimeout(800);
+    ok(await p.evaluate(n => pjData.some(x => x.name === n && x.product), pjName), `${label}｜專案：新增成功，沒填結束日期＝產品`);
+    await p.click('#pjStatusMgr'); await p.waitForTimeout(300);
+    ok(await p.isVisible('.modal #psList tr[data-id]') && await p.isVisible('.modal #psAdd'), `${label}｜專案狀態：可新增、修改、刪除`);
+    await p.evaluate(() => document.querySelectorAll('#modalRoot > *').forEach(m => m.remove()));
+    const pid = await p.evaluate(n => pjData.find(x => x.name === n).cards[0], pjName);
+    await p.evaluate(id => viewCard(id), pid); await p.waitForTimeout(1200);
+    ok((await p.textContent('.sc-extra')).includes(pjName), `${label}｜名片展示：顯示相關專案與目前狀態`);
+    await p.click('.sc-extra [data-cdnew]'); await p.waitForTimeout(300);
+    await p.selectOption('.modal #cdKind', 'custom'); await p.fill('.modal #cdTitle', 'UI 紀念日'); await p.dispatchEvent('.modal #cdTitle', 'input');
+    await p.locator('.modal [data-y]').last().click(); await p.waitForTimeout(800);
+    ok((await p.textContent('.sc-extra')).includes('UI 紀念日'), `${label}｜名片展示：新增相關日期（特殊紀念日）`);
+    // 清掉測試資料
+    await p.evaluate(async n => { for (const d of cdData.filter(x => x.title === 'UI 紀念日')) await api('card-dates/' + d.id, { method: 'DELETE' });
+      const pj = pjData.find(x => x.name === n); await api('projects/' + pj.id, { method: 'DELETE' }); }, pjName);
+    await p.evaluate(() => document.querySelectorAll('#modalRoot > *').forEach(m => m.remove()));
+    // v1.22.0 客戶名片屬於企業：維護人員設定、指定負責人、轉出；沒有企業的人看不到客戶名片
+    await p.click('#sideNav button[data-tab=org]'); await p.waitForTimeout(500);
+    await p.click('#orgEdSet'); await p.waitForTimeout(400);
+    ok(await p.isVisible('.modal [data-ed=people] input') , `${label}｜企業資料：設定客戶名片維護人員（群組／個人）`);
+    await p.evaluate(() => document.querySelectorAll('#modalRoot > *').forEach(m => m.remove()));
+    await p.click('#sideNav button[data-tab=cards]'); await p.waitForTimeout(300);
+    await p.fill('#sf_any', '___沒有這種名片___'); await p.waitForTimeout(400);
+    await p.fill('#sf_any', ''); await p.waitForTimeout(300);
+    await p.click('#btnBulkOwner'); await p.waitForTimeout(300);
+    ok(await p.isVisible('.modal #boWho'), `${label}｜指定負責人：可選本公司人員`);
+    await p.evaluate(() => document.querySelectorAll('#modalRoot > *').forEach(m => m.remove()));
+    await p.click('#btnTransfer'); await p.waitForTimeout(300);
+    await p.fill('.modal #tfCode', BASE + '/join?c=abc&k=KEY123'); await p.dispatchEvent('.modal #tfCode', 'input');
+    ok(await p.inputValue('.modal #tfCode') === 'abc' && await p.inputValue('.modal #tfKey') === 'KEY123', `${label}｜轉出：貼上對方加入連結自動帶入代碼與金鑰`);
+    await p.evaluate(() => document.querySelectorAll('#modalRoot > *').forEach(m => m.remove()));
+    const noOrg = await p.evaluate(async () => {
+      const e = 'uinoorg' + Date.now().toString(36) + '@test.tw';
+      await api('users', { method: 'POST', body: { email: e, display: '沒企業', role: 'editor' } });
+      const fmh = scope.org; await api(`org/${fmh}/members/${encodeURIComponent(e)}`, { method: 'DELETE' });
+      return e;
+    });
+    await p.evaluate(e => localStorage.setItem('crm_dev_email', e), noOrg); await p.reload(); await p.waitForSelector('#cardList .lv-bar');
+    ok(await p.isVisible('#noOrgNote') && !(await p.isVisible('#sideNav button[data-tab=data]')) && !(await p.isVisible('#btnAdd')), `${label}｜沒有企業的人：提示加入企業、看不到客戶名片、不能新增`);
+    ok(await p.evaluate(() => cards.length === 0), `${label}｜沒有企業的人：客戶名片是空的`);
+    await p.evaluate(() => localStorage.setItem('crm_dev_email', 'admin@example.com')); await p.reload(); await p.waitForSelector('#cardList .lv-bar');
+    ok(!(await p.isVisible('#noOrgNote')), `${label}｜切回 fmh 管理員：看得到客戶名片`);
     await p.click('#sideNav button[data-tab=add]'); await p.waitForTimeout(300);
     ok(await p.isVisible('#btnAddPhone'), `${label}｜新增客戶：有「用手機拍」（QR code）`);
     await p.click('#sideNav button[data-tab=myscan]'); await p.waitForTimeout(300);
@@ -108,6 +167,83 @@ for (const [label, opt] of [['電腦 1024', { viewport: { width: 1024, height: 7
     ok(/\/api\/cal\/[A-Za-z0-9_-]+\.ics$/.test(await p.inputValue('#rmUrl')) && await p.isVisible('#rmGcal'), `${label}｜同步到 Google 行事曆：顯示訂閱網址與開啟按鈕`);
     await p.click('.rm-cal [data-x]');
     await p.evaluate(async () => { for (const r of rmData) await api('reminders/' + r.id, { method: 'DELETE' }); await rmLoad(); });
+    // 企業名片管理（v1.21.0）：編輯企業資料（多語名稱、多語地址）→ 分公司 → 送審 → 核准 → 標章 → 離職停用 → 加入頁
+    const stamp = Date.now().toString(36);
+    await p.click('#sideNav button[data-tab=org]'); await p.waitForSelector('#orgEdit');
+    const orig = await p.evaluate(() => JSON.parse(JSON.stringify(orgData.org)));   // 測試完還原企業資料
+    await p.click('#orgEdit'); await p.waitForTimeout(300);
+    await p.click('.modal [data-rowadd=names]');
+    await p.fill('.modal [data-rows=names] .org-row:last-child [data-name]', 'Future Tech ' + stamp);
+    await p.click('.modal [data-rowadd=addrs]'); await p.fill('.modal [data-rows=addrs] .org-row:last-child [data-addr]', '台北市信義區 UI 測試路 ' + stamp);
+    await p.click('.modal [data-rowadd=addrs]'); await p.selectOption('.modal [data-rows=addrs] .org-row:last-child [data-lang]', 'en');
+    await p.fill('.modal [data-rows=addrs] .org-row:last-child [data-addr]', 'UI Test Rd. ' + stamp);
+    await p.click('.modal [data-y]'); await p.waitForTimeout(800);
+    const prof = await p.textContent('#orgMain .org-prof');
+    ok(prof.includes('Future Tech ' + stamp) && prof.includes('UI Test Rd. ' + stamp) && prof.includes('UI 測試路'), `${label}｜企業資料：多語名稱、多語多筆地址儲存後顯示`);
+    await p.click('#sideNav button[data-tab=orgppl]'); await p.waitForSelector('#ouNewBranch');
+    await p.click('#ouNewBranch'); await p.waitForTimeout(300);
+    await p.fill('.modal [data-rows=names] [data-name]', 'UI分公司' + stamp);
+    await p.click('.modal [data-rowadd=addrs]'); await p.fill('.modal [data-rows=addrs] .org-row:last-child [data-addr]', '台中市 UI 路 ' + stamp);
+    await p.click('.modal [data-y]'); await p.waitForTimeout(800);
+    ok((await p.textContent('#ouTree')).includes('UI分公司' + stamp), `${label}｜組織與人員：新增分公司（含地址）`);
+    // 我的名片送審 → 名片審查核准 → 標章
+    await p.evaluate(async () => { await mcLoad(true); await mcSave({ data: { ...mc.data, name: mc.data.name || 'UI 測試', title: 'UI 測試職稱' }, published: true });
+      if (mcOrg && mcOrg.review === 'approved') await api(`org/${mcOrg.org.id}/review/${encodeURIComponent(myEmail)}`, { method: 'DELETE' }); await mcLoad(true); });
+    await p.click('#sideNav button[data-tab=myedit]'); await p.waitForTimeout(500);
+    await p.evaluate(() => { meDirty = false; meRender(); });
+    ok(await p.isVisible('#meOrgSend'), `${label}｜編輯名片：有「送公司審查」`);
+    await p.click('#meOrgSend'); await p.waitForTimeout(800);
+    ok((await p.textContent('#meOrg')).includes('送公司審查，等公司名片管理員確認'), `${label}｜編輯名片：送審後顯示等待審查`);
+    await p.click('#sideNav button[data-tab=orgrev]'); await p.waitForTimeout(800);
+    await p.click(`#orvList [data-orv="admin@example.com"]`); await p.waitForTimeout(800);
+    ok(await p.isVisible('.modal .org-wcbox .wc'), `${label}｜名片審查：顯示名片內容`);
+    await p.click('.modal [data-rvok]'); await p.waitForTimeout(800);
+    const slug = await p.evaluate(async () => { await mcLoad(true); return mcOrg.verified ? mc.slug : ''; });
+    ok(!!slug, `${label}｜名片審查：核准後我的名片變成已認證`);
+    await p.click('#sideNav button[data-tab=myweb]'); await p.waitForTimeout(600);
+    ok(await p.isVisible('#mwPrev .wc-badge'), `${label}｜網頁名片預覽：顯示公司認證標章`);
+    const sp = await ctx.newPage(); sp.on('pageerror', e => errs.push(`${label} share: ${e.message}`));
+    await sp.goto(BASE + '/share/' + slug); await sp.waitForTimeout(1200);
+    ok(await sp.isVisible('.wc-badge') && (await sp.textContent('.wc-badge')).includes('認證名片'), `${label}｜公開網頁名片：顯示公司認證標章`);
+    // 離職 → 名片停用
+    const back = await p.evaluate(async () => {
+      const ms = (await api(`org/${orgCur}/members`)).members, m = ms.find(x => x.email === myEmail);
+      const left = orgData.statuses.find(s => !s.card_active && !s.deleted);
+      await api(`org/${orgCur}/members/${encodeURIComponent(myEmail)}`, { method: 'PUT', body: { ...m, status_id: left.id } });
+      return m.status_id;
+    });
+    await sp.reload(); await sp.waitForTimeout(1200);
+    ok(await sp.isVisible('.wc-off') && (await sp.textContent('.wc-off')).includes('此名片已停用'), `${label}｜離職：公開網頁名片顯示「此名片已停用」`);
+    await p.evaluate(async (sid) => { const ms = (await api(`org/${orgCur}/members`)).members, m = ms.find(x => x.email === myEmail);
+      await api(`org/${orgCur}/members/${encodeURIComponent(myEmail)}`, { method: 'PUT', body: { ...m, status_id: sid } });
+      await api(`org/${orgCur}/review/${encodeURIComponent(myEmail)}`, { method: 'DELETE' }); await mcLoad(true); }, back);
+    // 加入頁（QR code）
+    const key = await p.evaluate(() => orgData.org.join_key);
+    await sp.goto(BASE + `/join?c=fmh&k=${encodeURIComponent(key)}`); await sp.waitForTimeout(1200);
+    ok((await sp.textContent('.join-org h1')).includes('新興科技未來股份有限公司') && await sp.isVisible('#jnGo'), `${label}｜加入頁：顯示企業名稱與「加入」按鈕`);
+    await sp.click('#jnGo'); await sp.waitForTimeout(800);
+    ok((await sp.textContent('#jnMsg')).includes('已經是'), `${label}｜加入頁：已經是人員時不重複加入`);
+    await sp.goto(BASE + '/join?c=fmh&k=wrongkey'); await sp.waitForTimeout(800);
+    ok((await sp.textContent('#jnMsg')).includes('不正確'), `${label}｜加入頁：錯誤的 QR code 顯示說明`);
+    await sp.close();
+    // 公司名片夾：分享設定
+    await p.click('#sideNav button[data-tab=orgcards]'); await p.waitForTimeout(800);
+    await p.click('#ocMyShare'); await p.waitForTimeout(500);
+    ok(await p.isVisible('.modal input[name=osm][value=groups]') && await p.isVisible('.modal input[name=osm][value=people]'), `${label}｜公司名片夾：分享設定（全公司／群組／個人）`);
+    await p.click('.modal [data-n]');
+    // 人員狀態：新增 → 刪除（標記）→ 顯示已刪除
+    await p.click('#sideNav button[data-tab=orgstat]'); await p.waitForTimeout(600);
+    await p.click('#osNew'); await p.fill('#osName', 'UI狀態' + stamp); await p.click('#osAct'); await p.click('.modal [data-y]'); await p.waitForTimeout(600);
+    ok((await p.textContent('#osList')).includes('UI狀態' + stamp), `${label}｜人員狀態：新增`);
+    const sid = await p.evaluate(n => orgData.statuses.find(s => s.name === n).id, 'UI狀態' + stamp);
+    await p.click(`#osList [data-osdel="${sid}"]`); await p.click('.modal [data-y]'); await p.waitForTimeout(600);
+    await p.check('#osDel'); await p.waitForTimeout(300);
+    ok((await p.textContent('#osList')).includes('已刪除'), `${label}｜人員狀態：刪除只做標記（勾選顯示已刪除看得到）`);
+    await p.uncheck('#osDel');
+    // 還原：企業資料、刪除測試建立的分公司（只做刪除標記）
+    await p.evaluate(async ({ o, st }) => { await orgLoad(true);
+      await api('org/' + o.id, { method: 'PUT', body: { ...o, _v: orgData.org._v } });
+      for (const u of orgData.units.filter(x => x.name === 'UI分公司' + st)) await api(`org/${o.id}/units/${u.id}`, { method: 'DELETE' }); await orgLoad(true); }, { o: orig, st: stamp });
   }
   await ctx.close();
 }
