@@ -1276,6 +1276,73 @@ ok(['user_apply', 'user_approve', 'card_create', 'card_update', 'card_delete', '
   await call(ADMIN, 'org/' + o2, 'DELETE');
 }
 
+// ---- v1.23.0 客戶名片相關日期、公司專案管理 ----
+{
+  const code3 = 'p' + uniq, A3 = `a3${uniq}@test.tw`, E3 = `e3${uniq}@test.tw`, V3 = `v3${uniq}@test.tw`;
+  let r = await call(ADMIN, 'org');
+  const fmhId = Object.keys(r.data.names).find(k => r.data.names[k] === '新興科技未來股份有限公司');
+  const o3 = (await call(ADMIN, 'org', 'POST', { code: code3, names: [{ lang: 'zh-TW', name: '專案測試' + uniq }] })).data.id;
+  for (const e of [A3, E3, V3]) { await call(ADMIN, 'users', 'POST', { email: e, display: e.slice(0, 2), role: 'viewer' }); await call(ADMIN, `org/${fmhId}/members/${encodeURIComponent(e)}`, 'DELETE'); }
+  for (const e of [A3, E3, V3]) await call(ADMIN, `org/${o3}/members`, 'POST', { who: e, role: e === A3 ? 'admin' : 'member' });
+  const c = (await call(A3, 'cards', 'POST', { company: '日期測試公司', name: '壽星' })).data.card;
+  // 相關日期
+  ok((await call(V3, 'card-dates', 'POST', { card_id: c.id, kind: 'birthday', month: 5, day: 20 })).status === 403, '相關日期：只能查看的人不能新增');
+  ok((await call(A3, 'card-dates', 'POST', { card_id: c.id, kind: 'birthday', month: 2, day: 30 })).status === 400, '相關日期：日期不正確被擋');
+  ok((await call(A3, 'card-dates', 'POST', { card_id: 'nope', kind: 'birthday', month: 5, day: 20 })).status === 404, '相關日期：名片不存在被擋');
+  r = await call(A3, 'card-dates', 'POST', { card_id: c.id, kind: 'birthday', month: 5, day: 20, year: 1980, note: '喜歡茶' });
+  ok(r.status === 201 && r.data.date.year === 1980, '相關日期：維護人員新增生日');
+  const d1 = r.data.date;
+  r = await call(A3, 'card-dates', 'POST', { card_id: c.id, kind: 'custom', title: '公司成立紀念日', month: 8, day: 15, lunar: true });
+  ok(r.status === 201 && r.data.date.lunar === true, '相關日期：農曆特殊紀念日');
+  ok((await call(A3, 'card-dates', 'POST', { card_id: c.id, kind: 'custom', month: 8, day: 15 })).status === 400, '相關日期：特殊紀念日要有名稱');
+  ok((await call(V3, 'card-dates?card=' + c.id)).data.dates.length === 2, '相關日期：全公司都看得到（共用）');
+  ok((await call(ADMIN, 'card-dates')).data.dates.every(d => d.card_id !== c.id || d.id !== d1.id), '相關日期：別家企業看不到');
+  ok((await call(A3, 'card-dates/' + d1.id, 'PUT', { ...d1, day: 21, _v: d1._v - 1 })).status === 409, '相關日期：用舊版本修改被擋（409）');
+  r = await call(A3, 'card-dates/' + d1.id, 'PUT', { ...d1, day: 21 });
+  ok(r.status === 200 && r.data.date.day === 21, '相關日期：修改');
+  // 負責人可以維護自己負責名片的日期
+  await call(A3, 'cards/owner', 'POST', { ids: [c.id], owner: V3 });
+  ok((await call(V3, 'card-dates', 'POST', { card_id: c.id, kind: 'anniversary', month: 10, day: 10 })).status === 201, '相關日期：名片負責人可以新增');
+  ok((await call(A3, 'card-dates/' + d1.id + '?v=' + r.data.date._v, 'DELETE')).status === 200 && (await call(A3, 'card-dates?card=' + c.id)).data.dates.length === 2, '相關日期：刪除（標記）');
+  // 專案
+  r = await call(V3, 'projects');
+  ok(r.status === 200 && r.data.statuses.map(s => s.name).join() === '規劃中,進行中,暫停,已完成,已取消' && !r.data.can.create, '專案：預設五個專案狀態；一般人員不能新增');
+  ok((await call(V3, 'projects', 'POST', { name: 'x' })).status === 403, '專案：一般人員不能新增');
+  ok((await call(A3, 'projects', 'POST', { name: '' })).status === 400, '專案：名稱必填');
+  ok((await call(A3, 'projects', 'POST', { name: 'x', start_date: '2026-05-01', end_date: '2026-04-01' })).status === 400, '專案：結束早於開始被擋');
+  ok((await call(A3, 'projects', 'POST', { name: 'x', status: '沒有這個' })).status === 400, '專案：狀態要先定義');
+  r = await call(A3, 'projects', 'POST', { name: '智慧醫療專案', code: 'P-01', start_date: '2026-01-01', end_date: '2026-12-31', status: '進行中', editors: { people: [E3] }, cards: [c.id, 'nope'] });
+  ok(r.status === 201 && !r.data.project.product && r.data.project.cards.join() === c.id && r.data.project.editors.people[0] === E3, '專案：新增（起訖、狀態、維護人員；不存在的名片自動略過）');
+  const p1 = r.data.project;
+  r = await call(A3, 'projects', 'POST', { name: '名片 CRM 產品', start_date: '2025-06-01', status: '進行中' });
+  ok(r.status === 201 && r.data.project.product === true, '專案：不填結束日期＝產品');
+  ok((await call(V3, 'projects/' + p1.id, 'PUT', { ...p1, status: '暫停' })).status === 403, '專案：不是維護人員不能修改');
+  r = await call(E3, 'projects/' + p1.id, 'PUT', { ...p1, status: '暫停', editors: { people: [E3, V3] } });
+  ok(r.status === 200 && r.data.project.status === '暫停' && r.data.project.status_at > 0 && r.data.project.editors.people.join() === E3, '專案：維護人員可以改狀態，但不能改維護人員');
+  ok((await call(E3, 'projects/' + p1.id, 'PUT', { ...p1, status: '進行中' })).status === 409, '專案：用舊版本修改被擋（409）');
+  ok((await call(V3, 'projects')).data.projects.find(p => p.id === p1.id).can_edit === false && (await call(E3, 'projects')).data.projects.find(p => p.id === p1.id).can_edit === true, '專案：清單標示誰可以編輯');
+  ok(!(await call(ADMIN, 'projects')).data.projects.some(p => p.id === p1.id), '專案：別家企業看不到');
+  // 專案狀態
+  ok((await call(E3, 'projects/statuses', 'POST', { name: '驗收中' })).status === 403, '專案狀態：只有公司名片管理員可以管理');
+  r = await call(A3, 'projects/statuses', 'POST', { name: '驗收中', color: 'purple' });
+  ok(r.status === 201 && r.data.statuses.some(s => s.name === '驗收中'), '專案狀態：新增');
+  ok((await call(A3, 'projects/statuses', 'POST', { name: '驗收中' })).status === 409, '專案狀態：名稱重複被擋');
+  const ps = r.data.statuses.find(s => s.name === '暫停');
+  r = await call(A3, 'projects/statuses/' + ps.id, 'PUT', { ...ps, name: '暫緩' });
+  ok(r.status === 200 && (await call(A3, 'projects')).data.projects.find(p => p.id === p1.id).status === '暫緩', '專案狀態：改名時專案一起改');
+  r = await call(A3, 'projects/statuses/' + ps.id, 'DELETE');
+  ok(r.data.statuses.find(s => s.id === ps.id).deleted === true && (await call(A3, 'projects')).data.projects.find(p => p.id === p1.id).status === '暫緩', '專案狀態：刪除只做標記，專案上的狀態照樣顯示');
+  ok((await call(A3, 'projects/statuses/' + ps.id + '/restore', 'POST', {})).data.statuses.find(s => s.id === ps.id).deleted === false, '專案狀態：還原');
+  // 刪除、還原
+  ok((await call(E3, 'projects/' + p1.id, 'DELETE')).status === 403, '專案：維護人員不能刪除');
+  ok((await call(A3, 'projects/' + p1.id, 'DELETE')).status === 200 && !(await call(A3, 'projects')).data.projects.some(p => p.id === p1.id), '專案：刪除（標記）');
+  ok((await call(A3, 'projects?deleted=1')).data.projects.some(p => p.id === p1.id && p.deleted), '專案：管理員看得到已刪除的');
+  ok((await call(A3, 'projects/' + p1.id + '/restore', 'POST', {})).status === 200, '專案：還原');
+  ok((await call(ADMIN, 'audit')).data.logs.some(l => l.action === 'project_create') && (await call(ADMIN, 'audit')).data.logs.some(l => l.action === 'card_date_create'), '專案、相關日期：有操作紀錄');
+  ok((await call(`np${uniq}@test.tw`, 'projects')).status === 403, '專案：未核准者不能用');
+  await call(ADMIN, 'org/' + o3, 'DELETE');
+}
+
 // ---- 清空資料庫（最後才做；做完從清空前備份還原）----
 {
   const before = (await call(ADMIN, 'wipe')).data;

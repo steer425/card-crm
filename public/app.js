@@ -278,6 +278,7 @@ async function enterApp(){
   $('#navData').classList.toggle('hidden',!isCardAdmin());
   document.querySelectorAll('.sys-only').forEach(x=>x.classList.toggle('hidden',!isAdmin()));
   ['#btnBulkOwner','#btnTransfer'].forEach(s=>$(s).classList.toggle('hidden',!isCardAdmin()));
+  ['#navCdates','#navProjects'].forEach(s=>$(s).classList.toggle('hidden',!(scope&&scope.org)));
   document.querySelectorAll('#sideNav .side-g').forEach(g=>g.classList.toggle('hidden',![...g.querySelectorAll('button[data-tab]')].some(b=>!b.classList.contains('hidden'))));
   initSideNav(); loadPrefs();
   $('#btnAdd').classList.toggle('hidden',!canEdit());
@@ -313,7 +314,7 @@ const syncNow=()=>{ loadCards(false); if(isAdmin()) refreshPending(); };
 function applyLocal(card,quiet){ const i=cards.findIndex(c=>c.id===card.id); if(i>=0) cards[i]=card; else cards.push(card); cardsRev++; if(quiet) return; buildCatFilter(); renderCards(); }
 
 /* ---------- 分頁籤 ---------- */
-const TABS=['cards','remind','org','orgcards','orgppl','orgrev','orgstat','orggrp','myscan','myedit','myline','myweb','mycards','companies','favs','comgmt','tagco','tags','cstatus','add','scan','review','history','users','data','audit'];
+const TABS=['cards','remind','cdates','projects','org','orgcards','orgppl','orgrev','orgstat','orggrp','myscan','myedit','myline','myweb','mycards','companies','favs','comgmt','tagco','tags','cstatus','add','scan','review','history','users','data','audit'];
 const TAB_HOOKS={};   // 其他檔案（scan.js）註冊：TAB_HOOKS.scan={enter(){},leave(){}}
 let curTab='';
 document.querySelectorAll('#sideNav button[data-tab]').forEach(b=>b.onclick=()=>{ switchTab(b.dataset.tab); document.body.classList.remove('nav-open'); });
@@ -323,6 +324,7 @@ function switchTab(t){
   if(!TABS.includes(t)) t='cards';
   if(['users','audit','mycards'].includes(t)&&!isAdmin()) t='cards';
   if(t==='data'&&!isCardAdmin()) t='cards';
+  if(['cdates','projects'].includes(t)&&!(scope&&scope.org)) t='cards';
   if(['add','scan','review','history','cstatus'].includes(t)&&!canEdit()) t='cards';
   // 企業管理分頁：公司名片管理員或系統管理員（還沒載入企業資料時先放行，載入後 orgNav 會再檢查）
   if(['orgppl','orgrev','orgstat','orggrp'].includes(t)&&typeof orgOv!=='undefined'&&orgOv&&!orgCanManage()) t='org';

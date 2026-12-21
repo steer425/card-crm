@@ -86,7 +86,9 @@
     <div class="side-g"><div class="side-h">名片</div>
       <button data-tab="cards" class="active"><i>📇</i><span>客戶名片</span></button>
       <button data-tab="add" id="navAdd"><i>➕</i><span>新增客戶</span></button>
-      <button data-tab="remind" id="navRemind"><i>🔔</i><span>重要日期提醒</span> <span class="badge hidden" id="remindBadge"></span></button></div>
+      <button data-tab="remind" id="navRemind"><i>🔔</i><span>重要日期提醒</span> <span class="badge hidden" id="remindBadge"></span></button>
+      <button data-tab="cdates" id="navCdates"><i>📅</i><span>客戶相關日期</span></button>
+      <button data-tab="projects" id="navProjects"><i>📁</i><span>專案管理</span></button></div>
     <div class="side-g"><div class="side-h">我的名片</div>
       <button data-tab="myscan" id="navMyScan"><i>📸</i><span>名片掃描</span></button>
       <button data-tab="myedit" id="navMyEdit"><i>🪪</i><span>編輯名片</span></button>
@@ -213,6 +215,21 @@
     </div>
 
     <!-- 重要日期提醒（v1.20.0，rules.md §13） -->
+    <!-- v1.23.0 客戶相關日期（全公司共用；projects.js） -->
+    <div id="tab-cdates" class="hidden">
+      <div class="notice">客戶的生日、結婚紀念日、特殊紀念日，全公司共用（客戶名片維護人員或名片負責人在「名片展示」下方新增）。要提前收到通知或同步到 Google 行事曆，按「🔔 加入我的提醒」。</div>
+      <div class="toolbar"><input type="search" id="cdFind" placeholder="搜尋客戶、公司、名稱"><select id="cdRange"><option value="30">30 天內</option><option value="90">90 天內</option><option value="0">全部</option></select>
+        <select id="cdKindF"><option value="">全部類別</option><option value="birthday">🎂 生日</option><option value="anniversary">💍 結婚紀念日</option><option value="custom">📌 特殊紀念日</option></select>
+        <span class="stat" id="cdStat"></span></div>
+      <div class="panel" id="cdList"></div>
+    </div>
+    <!-- v1.23.0 專案管理（projects.js） -->
+    <div id="tab-projects" class="hidden">
+      <div class="toolbar"><input type="search" id="pjFind" placeholder="搜尋專案名稱、代號、說明"><select id="pjType"><option value="">專案與產品</option><option value="專案">專案（有結束日期）</option><option value="產品">產品（沒有結束日期）</option></select>
+        <select id="pjStatusF"></select><label class="muted"><input type="checkbox" id="pjDone"> 顯示已結束</label><label class="muted hidden" id="pjDelWrap"><input type="checkbox" id="pjDel"> 顯示已刪除</label>
+        <span class="stat" id="pjStat"></span><span class="spacer"></span><button class="btn hidden" id="pjStatusMgr">專案狀態</button><button class="btn pri hidden" id="pjNew">＋ 新增專案</button></div>
+      <div class="panel" id="pjList"></div>
+    </div>
     <div id="tab-remind" class="hidden">
       <div class="panel pad" id="rmSoon"></div>
       <div class="toolbar"><button class="btn pri" id="rmNew">＋ 新增提醒</button>
@@ -588,5 +605,6 @@
 <script src="remind-core.js"></script>
 <script src="reminders.js"></script>
 <script src="org.js"></script>
+<script src="projects.js"></script>
 </body>
 </html>

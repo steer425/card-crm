@@ -139,10 +139,13 @@ function viewCard(id){
         <dt>角色</dt><dd>${rolesHtml(c)||'<span class="muted">—</span>'}</dd>
         <dt>標籤</dt><dd>${tagsHtml(c)||'<span class="muted">—</span>'}</dd>
         <dt>最後修改</dt><dd class="muted">${esc(c._by||'')}　${esc(fmtTime(c._v))}</dd>
-      </dl></div>
+        ${c.owner?`<dt>負責人</dt><dd>${esc(typeof personName==='function'?personName(c.owner):c.owner)}</dd>`:''}
+      </dl><div class="sc-extra" data-extra></div></div>
     </div>
     <div class="foot"><span class="muted" style="margin-right:auto">鍵盤 ← → 可瀏覽個人照片</span><button class="btn" data-co>同公司名片</button><button class="btn" data-rmd title="生日、結婚紀念日等重要日期提醒">🔔 設定提醒</button>${canEditCard(c)?'<button class="btn" data-e>編輯資料</button>':''}<button class="btn pri" data-x>關閉</button></div>`;
     upgradeImgs(box);
+    // v1.23.0：相關日期、相關專案（projects.js）
+    if(typeof scExtra==='function') scExtra(c,box.querySelector('[data-extra]'));
   }
   async function setSlot(slot,file){
     const c=card(); let image='';

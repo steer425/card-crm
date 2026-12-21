@@ -11,6 +11,8 @@ const FEATURES = [
   ['cards', '客戶名片：查詢與清單', ['#searchForm', '#cardList [data-lv-view]', '#cardList [data-lv-colbtn]', '#cardList [data-lv-exp]', '#btnBulkOwner', '#btnTransfer']],
   ['add', '新增客戶（相機、上傳照片、正反面）', ['#tab-add .scan-grid', '#btnCam', '#addSides .add-side[data-side=front]', '#addSides .add-side[data-side=back]']],
   ['remind', '重要日期提醒（近期提醒、清單、新增、同步到 Google 行事曆）', ['#rmSoon', '#rmNew', '#rmCal', '#rmFind', '#rmList [data-lv-view]', '#rmList [data-lv-exp]']],
+  ['cdates', '客戶相關日期（全公司共用、加入我的提醒）', ['#cdFind', '#cdRange', '#cdKindF', '#cdList [data-lv-view]', '#cdList [data-lv-exp]']],
+  ['projects', '專案管理（起訖、產品、狀態、維護人員、相關客戶、專案狀態）', ['#pjFind', '#pjType', '#pjStatusF', '#pjNew', '#pjStatusMgr', '#pjList [data-lv-view]', '#pjList [data-lv-exp]']],
   ['myscan', '我的名片：名片掃描（拍照／上傳、AI 辨識、所有欄位、存檔）', ['#msCam', '#tab-myscan label[for=msFile]', '#msSides .add-side[data-side=front]', '#msGrid input[name=name]', '#msGrid input[name=fax]', '#msSave']],
   ['myedit', '我的名片：編輯名片（公司認證、專屬連結、付費自訂連結名稱、照片、所有欄位、儲存／離開）', ['#meOrg #meOrgFill', '#meSlug code', '#meSlugIn', '#meImgs .mc-img[data-k=photo]', '#meGrid textarea[name=intro]', '#meSave', '#meLeave']],
   ['myline', '我的名片：LINE 名片（Flex 預覽、設定、分享）', ['#mlTheme .mc-sw', '#mlPrev .fx-bubble', '#mlShare', '#mlCopy', '#mlLink']],
@@ -73,6 +75,31 @@ for (const [label, opt] of [['電腦 1024', { viewport: { width: 1024, height: 7
     ok((await p.$eval('#sideNav', e => e.getBoundingClientRect().width)) < 80, `${label}｜左側選單可收合`);
     await p.click('#navToggle');
     ok(await p.isVisible('#shortcuts #btnShortcuts'), `${label}｜標題區有捷徑管理`);
+    // v1.23.0 專案管理、相關日期：新增專案（沒有結束日期＝產品）→ 加相關客戶 → 名片展示看得到相關專案與相關日期
+    await p.click('#sideNav button[data-tab=projects]'); await p.waitForTimeout(500);
+    await p.click('#pjNew'); await p.waitForTimeout(400);
+    const pjName = 'UI 產品 ' + Date.now().toString(36);
+    await p.fill('.modal #pjName', pjName); await p.fill('.modal #pjEnd', '');
+    const first = await p.evaluate(() => cards[0]);
+    await p.fill('.modal #pjCardFind', first.name || first.company); await p.waitForTimeout(300);
+    await p.click('.modal #pjPick [data-pick]'); await p.waitForTimeout(200);
+    ok(await p.isVisible('.modal #pjCards .pj-card') && await p.isVisible('.modal [data-ped=people]'), `${label}｜專案：搜尋加入相關客戶、勾選維護人員`);
+    await p.click('.modal [data-y]'); await p.waitForTimeout(800);
+    ok(await p.evaluate(n => pjData.some(x => x.name === n && x.product), pjName), `${label}｜專案：新增成功，沒填結束日期＝產品`);
+    await p.click('#pjStatusMgr'); await p.waitForTimeout(300);
+    ok(await p.isVisible('.modal #psList tr[data-id]') && await p.isVisible('.modal #psAdd'), `${label}｜專案狀態：可新增、修改、刪除`);
+    await p.evaluate(() => document.querySelectorAll('#modalRoot > *').forEach(m => m.remove()));
+    const pid = await p.evaluate(n => pjData.find(x => x.name === n).cards[0], pjName);
+    await p.evaluate(id => viewCard(id), pid); await p.waitForTimeout(1200);
+    ok((await p.textContent('.sc-extra')).includes(pjName), `${label}｜名片展示：顯示相關專案與目前狀態`);
+    await p.click('.sc-extra [data-cdnew]'); await p.waitForTimeout(300);
+    await p.selectOption('.modal #cdKind', 'custom'); await p.fill('.modal #cdTitle', 'UI 紀念日'); await p.dispatchEvent('.modal #cdTitle', 'input');
+    await p.locator('.modal [data-y]').last().click(); await p.waitForTimeout(800);
+    ok((await p.textContent('.sc-extra')).includes('UI 紀念日'), `${label}｜名片展示：新增相關日期（特殊紀念日）`);
+    // 清掉測試資料
+    await p.evaluate(async n => { for (const d of cdData.filter(x => x.title === 'UI 紀念日')) await api('card-dates/' + d.id, { method: 'DELETE' });
+      const pj = pjData.find(x => x.name === n); await api('projects/' + pj.id, { method: 'DELETE' }); }, pjName);
+    await p.evaluate(() => document.querySelectorAll('#modalRoot > *').forEach(m => m.remove()));
     // v1.22.0 客戶名片屬於企業：維護人員設定、指定負責人、轉出；沒有企業的人看不到客戶名片
     await p.click('#sideNav button[data-tab=org]'); await p.waitForTimeout(500);
     await p.click('#orgEdSet'); await p.waitForTimeout(400);
