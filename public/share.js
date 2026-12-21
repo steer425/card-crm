@@ -8,6 +8,8 @@
   if(!slug){ msg('請使用完整的名片連結開啟（例如 /share/eb0d85c7）'); return; }
   fetch('/api/public/card/'+encodeURIComponent(slug.toLowerCase()),{cache:'no-store'}).then(async r=>{
     const j=await r.json().catch(()=>({}));
+    // 公司已停用這張名片（例如人員離職）：明確顯示，提醒不要再用這張名片聯絡或交易（防詐騙）
+    if(r.status===410&&j.disabled){ root.innerHTML=`<div class="wc-off"><div class="wc-off-i">⛔</div><h1>此名片已停用</h1><p>${K.esc(j.error||'')}</p></div>`; document.title='此名片已停用'; return; }
     if(!r.ok){ msg(j.error||'找不到這張名片'); return; }
     const c=j.card;
     root.innerHTML=K.renderWeb(c,{qr});

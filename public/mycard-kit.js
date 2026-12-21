@@ -48,6 +48,11 @@
     const svc=d.services?`<ul class="wc-svc">${String(d.services).split(/\n+/).map(x=>x.trim()).filter(Boolean).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'';
     const cardImgs=['img_front','img_back'].filter(k=>c.imgs&&c.imgs[k]).map(k=>`<img src="${esc(img(k))}" alt="${k==='img_front'?'名片正面':'名片背面'}" loading="lazy">`).join('');
     const url=shareUrl(c,opt.origin);
+    // 公司認證標章（v1.21.0）：只有伺服器判定「經公司審查、內容沒改過、名片有效」時才有 c.badge
+    const B=c.badge, host=(opt.origin||location.origin).replace(/^https?:\/\//,'');
+    const badge=B?`<details class="wc-badge"><summary>${B.logo?`<img src="${esc((opt.origin||'')+B.logo)}" alt="">`:''}<span><b>✔ ${esc(B.org)} 認證名片</b>${B.en?`<small>${esc(B.en)}</small>`:''}</span></summary>
+      <p>這張名片的內容已經由「${esc(B.org)}」審查確認${B.at?`（${esc(new Date(B.at).toLocaleDateString('zh-TW'))}）`:''}，是該公司的正式人員名片。名片內容被修改、或人員離職時，標章會自動消失。</p>
+      <p>防詐騙提醒：請確認瀏覽器網址是 <b>${esc(host)}/share/${esc(c.slug)}</b>。標章只會出現在這個網站上，截圖或其他網址上的標章都不算數。</p></details>`:'';
     return `<div class="wc" style="--wc:${th}">
       <div class="wc-top"></div>
       <div class="wc-head">
@@ -57,6 +62,7 @@
         ${d.title||d.dept?`<div class="wc-title">${esc([d.dept,d.title].filter(Boolean).join('　'))}</div>`:''}
         ${d.company||d.abbr?`<div class="wc-co">${esc(d.company||'')}${d.company&&d.abbr?'<br>':''}${d.abbr?`<span>${esc(d.abbr)}</span>`:''}</div>`:''}
       </div>
+      ${badge}
       ${act?`<div class="wc-acts">${act}</div>`:''}
       <div class="wc-sec">
         ${row('手機',d.mobile,L.mobile)}${row('電話',d.tel,L.tel)}${row('傳真',d.fax)}${row('Email',d.email,L.email)}${row('LINE',d.line,L.line)}
@@ -104,7 +110,9 @@
     const info=[['手機',d.mobile],['電話',d.tel],['Email',firstEmail(d.email)],['LINE',d.line],['地址',d.addr]].filter(([,v])=>v)
       .map(([k,v])=>({type:'box',layout:'baseline',spacing:'sm',contents:[T(k,{size:'xs',color:'#8a8f98',flex:2,wrap:false}),T(v,{size:'sm',color:'#333333',flex:7})]}));
     const body=[];
-    if(d.company) body.push(T(d.company,{size:'xs',color:'#8a8f98'}));
+    // 公司認證標章（LINE 名片只能用文字；點「查看網頁名片」可看到完整標章與說明）
+    if(c.badge) body.push({type:'box',layout:'baseline',spacing:'sm',margin:'none',contents:[T('✔ '+c.badge.org+' 認證名片',{size:'xs',color:'#1a7a55',weight:'bold'})]});
+    if(d.company) body.push(T(d.company,{size:'xs',color:'#8a8f98',margin:c.badge?'sm':'none'}));
     body.push(T(d.name||d.ename||'（未填姓名）',{size:'xl',weight:'bold',color:'#111111',margin:d.company?'sm':'none'}));
     if(d.name&&d.ename) body.push(T(d.ename,{size:'sm',color:'#666666'}));
     if(d.title||d.dept) body.push(T([d.dept,d.title].filter(Boolean).join('　'),{size:'sm',color:th,weight:'bold',margin:'sm'}));

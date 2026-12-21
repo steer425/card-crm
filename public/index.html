@@ -45,6 +45,7 @@
       <div class="field"><label for="rgDept">部門／職稱</label><input type="text" id="rgDept" maxlength="100"></div>
       <div class="field"><label for="rgPhone">聯絡電話</label><input type="text" id="rgPhone" maxlength="50"></div>
       <div class="field"><label for="rgReason">申請原因</label><textarea id="rgReason" rows="3" maxlength="500"></textarea></div>
+      <div class="ok-box hidden" id="rgJoin"></div>
       <div class="err" id="rgErr"></div>
       <button class="btn pri" style="width:100%;padding:10px" type="submit" id="rgSubmit">送出申請</button>
     </div>
@@ -91,6 +92,13 @@
       <button data-tab="myedit" id="navMyEdit"><i>🪪</i><span>編輯名片</span></button>
       <button data-tab="myline" id="navMyLine"><i>💬</i><span>LINE 名片</span></button>
       <button data-tab="myweb" id="navMyWeb"><i>🌐</i><span>網頁名片</span></button></div>
+    <div class="side-g" id="navOrgG"><div class="side-h">企業</div>
+      <button data-tab="org" id="navOrg"><i>🏛️</i><span>企業資料</span></button>
+      <button data-tab="orgcards" id="navOrgCards" class="hidden"><i>📒</i><span>公司名片夾</span></button>
+      <button data-tab="orgppl" id="navOrgPpl" class="hidden"><i>🧑‍💼</i><span>組織與人員</span></button>
+      <button data-tab="orgrev" id="navOrgRev" class="hidden"><i>✅</i><span>名片審查</span> <span class="badge hidden" id="orgRevBadge"></span></button>
+      <button data-tab="orgstat" id="navOrgStat" class="hidden"><i>🚥</i><span>人員狀態管理</span></button>
+      <button data-tab="orggrp" id="navOrgGrp" class="hidden"><i>👪</i><span>分享群組</span></button></div>
     <div class="side-g"><div class="side-h">公司</div>
       <button data-tab="companies" id="navCompanies"><i>🏢</i><span>公司查詢</span></button>
       <button data-tab="favs" id="navFavs"><i>⭐</i><span>我的最愛</span></button>
@@ -211,6 +219,54 @@
         <span class="stat" id="rmStat"></span><span class="spacer"></span><button class="btn" id="rmCal">📅 同步到 Google 行事曆</button></div>
       <div class="panel" id="rmList"></div>
       <p class="muted" style="font-size:12px">提醒只有你自己看得到。對象可以從客戶名片選（也可以在名片展示按「🔔 設定提醒」），農曆生日會自動換算每年的國曆日期。「💬 LINE」開啟 LINE 選好友傳送祝福；「📅 Google」把這個日期加進 Google 行事曆，或按「同步到 Google 行事曆」一次訂閱全部提醒。</p>
+    </div>
+
+    <!-- v1.21.0 企業名片管理（rules.md §14） -->
+    <div id="tab-org" class="hidden">
+      <div class="org-bar"></div>
+      <div id="orgMain"></div>
+    </div>
+    <div id="tab-orgcards" class="hidden">
+      <div class="org-bar"></div>
+      <div class="toolbar"><input type="search" id="ocFind" placeholder="搜尋姓名、部門、職稱、電話、Email">
+        <select id="ocUnit" title="依部門／分公司篩選"><option value="">全部部門</option></select>
+        <span class="stat" id="ocStat"></span><span class="spacer"></span><button class="btn" id="ocMyShare">🔒 我的名片分享設定</button></div>
+      <div class="panel" id="ocList"></div>
+      <p class="muted" style="font-size:12px">這裡是同一家企業同事的名片。每張名片可以設定分享給全公司、指定群組或指定個人（本人或公司名片管理員可以設定）；看不到的名片表示對方沒有分享給你。✔ 表示經過公司審查。</p>
+    </div>
+    <div id="tab-orgppl" class="hidden">
+      <div class="org-bar"></div>
+      <div class="panel pad">
+        <div class="toolbar" style="margin:0 0 8px"><h3 class="h" style="margin:0">組織（分公司、部門）</h3><span class="spacer"></span>
+          <label class="muted"><input type="checkbox" id="ouDel"> 顯示已刪除</label>
+          <button class="btn sm" id="ouNewBranch">＋ 分公司</button><button class="btn sm" id="ouNewDept">＋ 部門</button></div>
+        <div id="ouTree"></div>
+      </div>
+      <div class="toolbar"><input type="search" id="opFind" placeholder="搜尋姓名、帳號、部門、職稱、員工編號">
+        <select id="opStatus" title="依人員狀態篩選"><option value="">全部狀態</option></select>
+        <label class="muted"><input type="checkbox" id="opDel"> 顯示已移除</label>
+        <span class="stat" id="opStat"></span><span class="spacer"></span><button class="btn" id="opQr">📱 加入 QR code</button><button class="btn pri" id="opAdd">＋ 加入人員</button></div>
+      <div class="panel" id="opList"></div>
+      <p class="muted" style="font-size:12px">人員掃描企業的 QR code 就會加入；也可以用帳號名稱或 Email 加入已經有帳號的人。人員離職時把狀態改成「已離職」（名片停用的狀態），他的網頁名片與 LINE 名片會顯示「此名片已停用」。移除人員只做標記，可以還原。</p>
+    </div>
+    <div id="tab-orgrev" class="hidden">
+      <div class="org-bar"></div>
+      <div class="toolbar"><select id="orvState" title="依審查狀態篩選"><option value="pending">待審查</option><option value="">全部</option><option value="approved">已認證</option><option value="changed">核准後內容已修改</option><option value="rejected">已退回</option><option value="none">未送審</option></select>
+        <span class="stat" id="orvStat"></span></div>
+      <div class="panel" id="orvList"></div>
+      <p class="muted" style="font-size:12px">人員在「我的名片 → 編輯名片」按「送公司審查」後會出現在這裡。核准後，他的網頁名片與 LINE 名片會顯示公司的防偽標章；之後如果本人修改了名片內容，標章會自動消失，要重新送審。名片停用（例如已離職）的人不能核准。</p>
+    </div>
+    <div id="tab-orgstat" class="hidden">
+      <div class="org-bar"></div>
+      <div class="toolbar"><label class="muted"><input type="checkbox" id="osDel"> 顯示已刪除</label><span class="stat" id="osStat"></span><span class="spacer"></span><button class="btn pri" id="osNew">＋ 新增人員狀態</button></div>
+      <div class="panel" id="osList"></div>
+      <p class="muted" style="font-size:12px">「名片有效」取消勾選的狀態（例如已離職），這個狀態的人名片會停用。刪除狀態只做標記，可以還原；已經是這個狀態的人保持原狀，新加入的人不會用到它。</p>
+    </div>
+    <div id="tab-orggrp" class="hidden">
+      <div class="org-bar"></div>
+      <div class="toolbar"><label class="muted"><input type="checkbox" id="ogDel"> 顯示已刪除</label><span class="stat" id="ogStat"></span><span class="spacer"></span><button class="btn pri" id="ogNew">＋ 新增群組</button></div>
+      <div class="panel" id="ogList"></div>
+      <p class="muted" style="font-size:12px">群組用在「公司名片夾」的分享設定：名片可以只分享給指定的群組。群組成員必須是本企業的人員。</p>
     </div>
 
     <!-- 公司管理：聯絡狀態、備註 -->
@@ -433,6 +489,7 @@
       </form>
     </div>
     <div id="tab-myedit" class="hidden">
+      <div class="panel pad mc-panel" id="meOrg"></div>
       <div class="panel pad mc-panel">
         <h3 class="h">專屬連結</h3>
         <div id="meSlug"></div>
@@ -527,5 +584,6 @@
 <script src="mycard.js"></script>
 <script src="remind-core.js"></script>
 <script src="reminders.js"></script>
+<script src="org.js"></script>
 </body>
 </html>

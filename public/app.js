@@ -78,7 +78,8 @@ const LIST_COLS = [
   {k:'addr',label:'地址',m:1,hide:1},{k:'app',label:'應用',m:1,hide:1},{k:'coop',label:'合作項目',m:1,hide:1},
   {k:'_roles',label:'角色',m:1,hide:1},{k:'source',label:'認識來源',m:1,hide:1},{k:'tags',label:'標籤',m:1},
   {k:'created',label:'建檔日期',m:1,nw:1},{k:'note',label:'備註',m:1,hide:1},
-  {k:'_img',label:'圖片／照片',nw:1,m:1,hide:1},{k:'_v',label:'最後修改',m:1,nw:1,hide:1},{k:'_by',label:'修改人',m:1,hide:1}];
+  {k:'_img',label:'圖片／照片',nw:1,m:1,hide:1},{k:'_v',label:'最後修改',m:1,nw:1,hide:1},{k:'_by',label:'修改人',m:1,hide:1},
+  {k:'_org',label:'所屬企業',m:1,hide:1}];
 const ROLE_NAMES = {admin:'管理員', editor:'編輯者', viewer:'檢視者'};
 const STATUS_NAMES = {pending:'待審核', approved:'已核准', rejected:'已拒絕', disabled:'已停用'};
 const ACTION_NAMES = {card_create:'新增名片',card_update:'修改名片',card_delete:'刪除名片',card_import:'匯入名片',
@@ -87,7 +88,13 @@ const ACTION_NAMES = {card_create:'新增名片',card_update:'修改名片',card
   card_image:'更換名片圖片/照片',card_tags:'批次標籤',tag_rename:'標籤改名/合併',tag_delete:'刪除標籤',tag_create:'新增標籤',tag_update:'修改標籤說明',card_merge:'合併名片',scan_batch_create:'建立掃描批號',scan_item_discard:'捨棄暫存名片',
   login:'登入',login_fail:'登入失敗',password_change:'設定/修改密碼',password_reset:'重設密碼',scan_batch_rename:'修改批號',
   scan_batch_clear:'清空暫存批次',company_update:'修改公司聯絡狀態',status_create:'新增聯絡狀態',status_update:'修改聯絡狀態',status_delete:'刪除聯絡狀態',
-  mycard_create:'建立我的名片',mycard_update:'修改我的名片',mycard_slug:'變更名片連結名稱',mycard_plan_req:'申請名片付費方案',mycard_plan:'設定名片方案',mycard_settings:'名片設定（LIFF／收費說明）'};
+  mycard_create:'建立我的名片',mycard_update:'修改我的名片',mycard_slug:'變更名片連結名稱',mycard_plan_req:'申請名片付費方案',mycard_plan:'設定名片方案',mycard_settings:'名片設定（LIFF／收費說明）',
+  org_seed_fmh:'建立 fmh 並加入現有帳號',org_create:'新增企業',org_update:'修改企業資料',org_delete:'刪除企業',org_key:'重新產生企業 QR code',org_logo:'更換企業 logo',
+  org_join:'加入企業',org_unit_create:'新增分公司／部門',org_unit_update:'修改分公司／部門',org_unit_delete:'刪除分公司／部門',org_unit_restore:'還原分公司／部門',
+  org_status_create:'新增人員狀態',org_status_update:'修改人員狀態',org_status_delete:'刪除人員狀態',org_status_restore:'還原人員狀態',
+  org_group_create:'新增分享群組',org_group_update:'修改分享群組',org_group_delete:'刪除分享群組',org_group_restore:'還原分享群組',
+  org_member_add:'加入企業人員',org_member_update:'修改企業人員',org_member_remove:'移除企業人員',org_member_restore:'還原企業人員',org_share:'名片分享設定',
+  org_review_request:'名片送公司審查',org_review_approve:'核准名片（公司認證）',org_review_reject:'退回名片',org_review_revoke:'撤銷公司認證'};
 
 /* ---------- 工具 ---------- */
 const $=s=>document.querySelector(s);
@@ -146,7 +153,7 @@ async function boot(){
   show('#bootView');
   let r;
   try{ r=await api('me'); }
-  catch(e){ if(e.status===401){ showLogin(); return; } $('#bootMsg').textContent=e.message; return; }
+  catch(e){ if(e.status===401){ if(location.hash==='#register') showRegister(); else showLogin(); return; } $('#bootMsg').textContent=e.message; return; }
   myEmail=r.email; me=r.user; via=r.via||'';
   if(!me||me.status!=='approved'){ showApply(); return; }
   await enterApp();
@@ -177,19 +184,26 @@ $('#loginForm').addEventListener('submit',async e=>{
   catch(err){ $('#lgErr').textContent=err.message; $('#lgPass').select(); }
   finally{ b.disabled=false; }
 });
-$('#toRegister').onclick=e=>{ e.preventDefault(); show('#registerView'); $('#rgDone').classList.add('hidden'); $('#rgFields').classList.remove('hidden'); $('#rgErr').textContent=''; $('#rgUser').focus(); };
+// 從企業 QR code（/join 頁）來申請帳號：申請時一併加入企業（v1.21.0）
+function regJoin(){ try{ const j=JSON.parse(localStorage.getItem('crm_join')||'null'); return j&&j.c&&j.k&&Date.now()-(j.at||0)<2*86400e3?j:null; }catch(e){ return null; } }
+function showRegister(){ show('#registerView'); $('#rgDone').classList.add('hidden'); $('#rgFields').classList.remove('hidden'); $('#rgErr').textContent='';
+  const j=regJoin(), b=$('#rgJoin'); b.classList.toggle('hidden',!j); if(j){ b.textContent=`申請帳號後會一併加入企業「${j.name||j.c}」。`; if(j.name&&!$('#rgCompany').value) $('#rgCompany').value=j.name; }
+  $('#rgUser').focus(); }
+$('#toRegister').onclick=e=>{ e.preventDefault(); showRegister(); };
 $('#toLogin').onclick=e=>{ e.preventDefault(); showLogin(); };
 $('#registerForm').addEventListener('submit',async e=>{
   e.preventDefault(); const b=$('#rgSubmit'); if(b.disabled) return; $('#rgErr').textContent='';
   if($('#rgPass').value!==$('#rgPass2').value){ $('#rgErr').textContent='兩次輸入的密碼不一樣'; return; }
   b.disabled=true;
   try{
-    await api('register',{method:'POST',noExpire:1,body:{username:$('#rgUser').value.trim(),password:$('#rgPass').value,display:$('#rgName').value,email:$('#rgEmail').value.trim(),
-      company:$('#rgCompany').value,dept:$('#rgDept').value,phone:$('#rgPhone').value,reason:$('#rgReason').value}});
+    const jn=regJoin();
+    const rr=await api('register',{method:'POST',noExpire:1,body:{username:$('#rgUser').value.trim(),password:$('#rgPass').value,display:$('#rgName').value,email:$('#rgEmail').value.trim(),
+      company:$('#rgCompany').value,dept:$('#rgDept').value,phone:$('#rgPhone').value,reason:$('#rgReason').value,...(jn?{join:{code:jn.c,key:jn.k}}:{})}});
+    if(jn&&rr.org&&rr.org.code){ try{ localStorage.removeItem('crm_join'); }catch(x){} }
     const user=$('#rgUser').value.trim();
     $('#registerForm').reset(); $('#rgFields').classList.add('hidden');
     const d=$('#rgDone'); d.classList.remove('hidden');
-    d.innerHTML=`申請已送出！帳號名稱：<b>${esc(user)}</b><br>管理員核准後，就能用這組帳號密碼登入。<br><br><a href="#" id="rgBack">返回登入畫面</a>`;
+    d.innerHTML=`申請已送出！帳號名稱：<b>${esc(user)}</b><br>${jn&&rr.org&&rr.org.code?`已一併加入企業「${esc(jn.name||jn.c)}」。<br>`:''}管理員核准後，就能用這組帳號密碼登入。<br><br><a href="#" id="rgBack">返回登入畫面</a>`;
     $('#rgBack').onclick=ev=>{ ev.preventDefault(); showLogin(); $('#lgUser').value=user; };
   }catch(err){ $('#rgErr').textContent=err.message; }
   finally{ b.disabled=false; }
@@ -259,7 +273,7 @@ async function enterApp(){
   buildAddForm();
   switchTab(location.hash.slice(1)||'cards');
   await loadCards(true);
-  loadTagDefs(); loadCompanyMeta(); rmInit();
+  loadTagDefs(); loadCompanyMeta(); rmInit(); if(typeof orgInit==='function') orgInit();
   if(isAdmin()){ refreshPending(); if(typeof mcPlanBadge==='function') mcPlanBadge(); }
   setInterval(()=>{ if(document.visibilityState==='visible') syncNow(); },60000);
   document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') syncNow(); });
@@ -287,7 +301,7 @@ const syncNow=()=>{ loadCards(false); if(isAdmin()) refreshPending(); };
 function applyLocal(card,quiet){ const i=cards.findIndex(c=>c.id===card.id); if(i>=0) cards[i]=card; else cards.push(card); cardsRev++; if(quiet) return; buildCatFilter(); renderCards(); }
 
 /* ---------- 分頁籤 ---------- */
-const TABS=['cards','remind','myscan','myedit','myline','myweb','mycards','companies','favs','comgmt','tagco','tags','cstatus','add','scan','review','history','users','data','audit'];
+const TABS=['cards','remind','org','orgcards','orgppl','orgrev','orgstat','orggrp','myscan','myedit','myline','myweb','mycards','companies','favs','comgmt','tagco','tags','cstatus','add','scan','review','history','users','data','audit'];
 const TAB_HOOKS={};   // 其他檔案（scan.js）註冊：TAB_HOOKS.scan={enter(){},leave(){}}
 let curTab='';
 document.querySelectorAll('#sideNav button[data-tab]').forEach(b=>b.onclick=()=>{ switchTab(b.dataset.tab); document.body.classList.remove('nav-open'); });
@@ -297,6 +311,8 @@ function switchTab(t){
   if(!TABS.includes(t)) t='cards';
   if(['users','data','audit','mycards'].includes(t)&&!isAdmin()) t='cards';
   if(['add','scan','review','history','cstatus'].includes(t)&&!canEdit()) t='cards';
+  // 企業管理分頁：公司名片管理員或系統管理員（還沒載入企業資料時先放行，載入後 orgNav 會再檢查）
+  if(['orgppl','orgrev','orgstat','orggrp'].includes(t)&&typeof orgOv!=='undefined'&&orgOv&&!orgCanManage()) t='org';
   if(curTab&&curTab!==t&&TAB_HOOKS[curTab]&&TAB_HOOKS[curTab].leave) TAB_HOOKS[curTab].leave();
   curTab=t;
   document.querySelectorAll('#sideNav button[data-tab],#shortcuts button[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));
@@ -407,6 +423,7 @@ const cardCols=LIST_COLS.map(col=>({...col,
   ...(col.k==='_thumb'?{html:c=>hasImg(c)?`<img class="cl-thumb" loading="lazy" src="${thumbUrl(c.img_front||c.img_back)}" alt="名片">`:'<span class="cl-noimg">無圖</span>'}
   :col.k==='_v'?{val:c=>c._v?fmtTime(c._v):'',sort:c=>String(c._v||'')}
   :col.k==='_by'?{val:c=>c._by?(usersCache.find(u=>u.email===c._by)?.display||c._by):''}
+  :col.k==='_org'?{val:c=>typeof orgName==='function'?orgName(c._org):''}
   :col.k==='_roles'?{val:rolesText,html:c=>rolesHtml(c)}:col.k==='tags'?{html:c=>tagsHtml(c)}:col.k==='_img'?{val:c=>[hasImg(c)?'名片圖片':'',hasPhoto(c)?'個人照片':''].filter(Boolean).join('、'),
     html:c=>(hasImg(c)?'<span title="有名片圖片">📇</span>':'')+(hasPhoto(c)?'<span title="有個人照片">👤</span>':'')}:{})}));
 // 匯出：CSV、JSON 與「資料與備份」相同格式（可再匯入），Excel 為全部欄位
