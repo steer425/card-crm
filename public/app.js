@@ -79,7 +79,7 @@ const LIST_COLS = [
   {k:'_roles',label:'角色',m:1,hide:1},{k:'source',label:'認識來源',m:1,hide:1},{k:'tags',label:'標籤',m:1},
   {k:'created',label:'建檔日期',m:1,nw:1},{k:'note',label:'備註',m:1,hide:1},
   {k:'_img',label:'圖片／照片',nw:1,m:1,hide:1},{k:'_v',label:'最後修改',m:1,nw:1,hide:1},{k:'_by',label:'修改人',m:1,hide:1},
-  {k:'_org',label:'所屬企業',m:1,hide:1}];
+  {k:'_org',label:'所屬企業',m:1,hide:1},{k:'owner',label:'負責人',m:1,nw:1}];
 const ROLE_NAMES = {admin:'管理員', editor:'編輯者', viewer:'檢視者'};
 const STATUS_NAMES = {pending:'待審核', approved:'已核准', rejected:'已拒絕', disabled:'已停用'};
 const ACTION_NAMES = {card_create:'新增名片',card_update:'修改名片',card_delete:'刪除名片',card_import:'匯入名片',
@@ -94,7 +94,8 @@ const ACTION_NAMES = {card_create:'新增名片',card_update:'修改名片',card
   org_status_create:'新增人員狀態',org_status_update:'修改人員狀態',org_status_delete:'刪除人員狀態',org_status_restore:'還原人員狀態',
   org_group_create:'新增分享群組',org_group_update:'修改分享群組',org_group_delete:'刪除分享群組',org_group_restore:'還原分享群組',
   org_member_add:'加入企業人員',org_member_update:'修改企業人員',org_member_remove:'移除企業人員',org_member_restore:'還原企業人員',org_share:'名片分享設定',
-  org_review_request:'名片送公司審查',org_review_approve:'核准名片（公司認證）',org_review_reject:'退回名片',org_review_revoke:'撤銷公司認證'};
+  org_review_request:'名片送公司審查',org_review_approve:'核准名片（公司認證）',org_review_reject:'退回名片',org_review_revoke:'撤銷公司認證',
+  card_owner:'指定負責人',card_transfer:'轉出名片到別家企業',org_editors:'設定客戶名片維護人員',org_seed_scope:'客戶資料歸 fmh（v1.22.0）'};
 
 /* ---------- 工具 ---------- */
 const $=s=>document.querySelector(s);
@@ -144,9 +145,13 @@ function confirmBox(msg,onYes,yesText='確定刪除'){
 async function busy(btn,fn){ if(btn){btn.disabled=true;} try{ return await fn(); } catch(e){ alertBox(e.message); } finally{ if(btn) btn.disabled=false; } }
 
 /* ---------- 狀態 ---------- */
-let via='', me=null, myEmail='', cards=[], cardVersion=0, loadedOnce=false, cardsRev=0;
-const canEdit=()=>me&&(me.role==='admin'||me.role==='editor');
+let via='', me=null, myEmail='', cards=[], cardVersion=0, loadedOnce=false, cardsRev=0, scope=null;
+// v1.22.0：客戶名片屬於企業（rules.md §15）。scope＝伺服器算好的權限：org 所屬企業、edit 客戶名片維護人員、admin 公司名片管理員或系統管理員
+const canEdit=()=>!!(me&&scope&&scope.edit);
 const isAdmin=()=>me&&me.role==='admin';
+const isCardAdmin=()=>!!(me&&scope&&scope.admin);
+// 負責人（檢視者也可以）可以修改自己負責的名片
+const canEditCard=c=>!!c&&(canEdit()||(!!scope&&!!scope.org&&c.owner===myEmail));
 
 /* ---------- 啟動 ---------- */
 async function boot(){
@@ -154,7 +159,7 @@ async function boot(){
   let r;
   try{ r=await api('me'); }
   catch(e){ if(e.status===401){ if(location.hash==='#register') showRegister(); else showLogin(); return; } $('#bootMsg').textContent=e.message; return; }
-  myEmail=r.email; me=r.user; via=r.via||'';
+  myEmail=r.email; me=r.user; via=r.via||''; scope=r.scope||null;
   if(!me||me.status!=='approved'){ showApply(); return; }
   await enterApp();
   if(me.must_change) myAccount(true);
@@ -262,10 +267,17 @@ $('#applyForm').addEventListener('submit',e=>{
 /* ---------- 進入主畫面 ---------- */
 async function enterApp(){
   show('#appView');
-  $('#whoName').textContent=`${me.display||myEmail}（${ROLE_NAMES[me.role]}）`;
+  $('#whoName').textContent=`${me.display||myEmail}（${scope&&scope.org?(scope.admin?'公司名片管理員':scope.edit?'維護人員':'查看'):ROLE_NAMES[me.role]}）`;
+  $('#whoName').title=scope&&scope.org?`所屬企業：${scope.name}`:'尚未加入企業';
+  $('#noOrgNote').classList.toggle('hidden',!!(scope&&scope.org));
+  $('#noOrgNote').innerHTML=scope&&scope.reason==='inactive'?'您在公司的人員狀態已停用（例如已離職），看不到客戶名片。':'您還沒有加入企業，看不到客戶名片。客戶名片屬於公司，請向公司名片管理員索取加入的 QR code，或到「企業資料」掃描加入。';
   ['#navAdd','#navScan','#navReview','#navHistory','#navCstatus','#btnBulkTag'].forEach(s=>$(s).classList.toggle('hidden',!canEdit()));
   initTagFilter();
-  ['#navUsers','#navData','#navAudit','#navMyCards'].forEach(s=>$(s).classList.toggle('hidden',!isAdmin()));
+  ['#navUsers','#navAudit','#navMyCards'].forEach(s=>$(s).classList.toggle('hidden',!isAdmin()));
+  // 資料與備份：公司名片管理員也可以用（只看得到自己企業的）；AI 設定、補縮圖、清空資料庫只有系統管理員
+  $('#navData').classList.toggle('hidden',!isCardAdmin());
+  document.querySelectorAll('.sys-only').forEach(x=>x.classList.toggle('hidden',!isAdmin()));
+  ['#btnBulkOwner','#btnTransfer'].forEach(s=>$(s).classList.toggle('hidden',!isCardAdmin()));
   document.querySelectorAll('#sideNav .side-g').forEach(g=>g.classList.toggle('hidden',![...g.querySelectorAll('button[data-tab]')].some(b=>!b.classList.contains('hidden'))));
   initSideNav(); loadPrefs();
   $('#btnAdd').classList.toggle('hidden',!canEdit());
@@ -309,7 +321,8 @@ function switchTab(t){
   const [name,arg]=String(t||'').split('/');
   t=name;
   if(!TABS.includes(t)) t='cards';
-  if(['users','data','audit','mycards'].includes(t)&&!isAdmin()) t='cards';
+  if(['users','audit','mycards'].includes(t)&&!isAdmin()) t='cards';
+  if(t==='data'&&!isCardAdmin()) t='cards';
   if(['add','scan','review','history','cstatus'].includes(t)&&!canEdit()) t='cards';
   // 企業管理分頁：公司名片管理員或系統管理員（還沒載入企業資料時先放行，載入後 orgNav 會再檢查）
   if(['orgppl','orgrev','orgstat','orggrp'].includes(t)&&typeof orgOv!=='undefined'&&orgOv&&!orgCanManage()) t='org';
@@ -424,6 +437,7 @@ const cardCols=LIST_COLS.map(col=>({...col,
   :col.k==='_v'?{val:c=>c._v?fmtTime(c._v):'',sort:c=>String(c._v||'')}
   :col.k==='_by'?{val:c=>c._by?(usersCache.find(u=>u.email===c._by)?.display||c._by):''}
   :col.k==='_org'?{val:c=>typeof orgName==='function'?orgName(c._org):''}
+  :col.k==='owner'?{val:c=>c.owner?personName(c.owner):''}
   :col.k==='_roles'?{val:rolesText,html:c=>rolesHtml(c)}:col.k==='tags'?{html:c=>tagsHtml(c)}:col.k==='_img'?{val:c=>[hasImg(c)?'名片圖片':'',hasPhoto(c)?'個人照片':''].filter(Boolean).join('、'),
     html:c=>(hasImg(c)?'<span title="有名片圖片">📇</span>':'')+(hasPhoto(c)?'<span title="有個人照片">👤</span>':'')}:{})}));
 // 匯出：CSV、JSON 與「資料與備份」相同格式（可再匯入），Excel 為全部欄位
@@ -440,7 +454,7 @@ function cardTile(c,view){
 const cardLV=ListView($('#cardList'),{id:'cards',title:'名片查詢結果',cols:cardCols,sort:{k:'id',dir:1},count:false,
   exportCols:CARD_EXPORT_COLS,toCsv:rows=>toCsv(rows),toJson:rows=>JSON.stringify({version:2,exportedAt:new Date().toISOString(),cards:stripMeta(rows)},null,1),
   empty:()=>cards.length?'沒有符合條件的名片':'目前沒有名片資料',card:cardTile,
-  actions:c=>`<button class="btn sm" data-view="${esc(c.id)}">檢視</button>${canEdit()?` <button class="btn sm" data-edit="${esc(c.id)}">編輯</button> <button class="btn sm danger" data-del="${esc(c.id)}">刪除</button>`:''}`,
+  actions:c=>`<button class="btn sm" data-view="${esc(c.id)}">檢視</button>${canEditCard(c)?` <button class="btn sm" data-edit="${esc(c.id)}">編輯</button>`:''}${canEdit()?` <button class="btn sm danger" data-del="${esc(c.id)}">刪除</button>`:''}`,
   onRow:c=>viewCard(c.id), after:b=>{ if(typeof upgradeImgs==='function') upgradeImgs(b); }});
 // reset=true：查詢條件變了，回到第一頁
 function renderCards(reset){
@@ -485,8 +499,8 @@ function localCheck(d){
 }
 
 function editCard(id){
-  if(!canEdit()) return;
   const isNew=!id, c=isNew?{created:today()}:cards.find(x=>x.id===id); if(!c) return;
+  if(isNew?!canEdit():!canEditCard(c)) return;
   const m=openModal(`<h2>${isNew?'新增名片':'編輯名片 '+esc(c.id)}</h2><form class="body" id="cardForm"><div class="grid">
     ${fieldInputs(c,{idLocked:!isNew,idHint:isNew?'留空自動編號':''})}
     </div><div class="err" id="cfErr"></div></form>
@@ -669,7 +683,7 @@ function userDialog(email,mode){
   const m=openModal(`<h2>${title}：${esc(u.email)}</h2><div class="body">
     <div class="field"><label>姓名</label><input type="text" id="uDisp" value="${esc(u.display)}" maxlength="50"></div>
     ${mode==='edit'?`<div class="field"><label>帳號名稱（登入用）</label><input type="text" id="uUser" value="${esc(u.username||'')}" maxlength="30" autocapitalize="off" spellcheck="false" placeholder="3～30 個英文字母、數字或 . _ -"></div>`:''}
-    ${mode!=='reject'?`<div class="field"><label>角色</label><select id="uRole">${Object.entries(ROLE_NAMES).map(([k,v])=>`<option value="${k}" ${(mode==='approve'?'viewer':u.role)===k?'selected':''}>${v}</option>`).join('')}</select></div>`:''}
+    ${mode!=='reject'?`<div class="field"><label>角色 <span class="muted">（編輯者＝所屬企業的客戶名片維護人員，之後可由公司名片管理員在「企業資料」調整）</span></label><select id="uRole">${Object.entries(ROLE_NAMES).map(([k,v])=>`<option value="${k}" ${(mode==='approve'?'viewer':u.role)===k?'selected':''}>${v}</option>`).join('')}</select></div>`:''}
     ${mode==='edit'?`<div class="field"><label>狀態</label><select id="uStatus">${Object.entries(STATUS_NAMES).map(([k,v])=>`<option value="${k}" ${u.status===k?'selected':''}>${v}</option>`).join('')}</select></div>`:''}
     ${mode==='reject'?'<div class="field"><label>拒絕原因（會顯示給申請人）</label><input type="text" id="uNote" maxlength="300"></div>':''}
     <div class="err" id="uErr"></div></div>
@@ -692,7 +706,7 @@ $('#btnAddUser').onclick=()=>{
     <div class="field"><label>Email</label><input type="email" id="nuEmail"></div>
     <div class="field"><label>帳號名稱（登入用）</label><input type="text" id="nuUser" maxlength="30" autocapitalize="off" spellcheck="false" placeholder="3～30 個英文字母、數字或 . _ -"></div>
     <div class="field"><label>姓名</label><input type="text" id="nuDisp" maxlength="50"></div>
-    <div class="field"><label>角色</label><select id="nuRole">${Object.entries(ROLE_NAMES).map(([k,v])=>`<option value="${k}" ${k==='editor'?'selected':''}>${v}</option>`).join('')}</select></div>
+    <div class="field"><label>角色 <span class="muted">（新帳號會加入您所屬的企業；編輯者＝客戶名片維護人員）</span></label><select id="nuRole">${Object.entries(ROLE_NAMES).map(([k,v])=>`<option value="${k}" ${k==='editor'?'selected':''}>${v}</option>`).join('')}</select></div>
     <div class="err" id="nuErr"></div></div>
     <div class="foot"><button class="btn" data-n>取消</button><button class="btn pri" data-y>加入</button></div>`,1);
   m.querySelector('[data-n]').onclick=()=>m.remove();
@@ -728,7 +742,7 @@ const expCsv=()=>{ download(`名片資料_${today()}.csv`,toCsv(sortById(cards))
 $('#btnExpCsv').onclick=expCsv;
 $('#btnExpJson').onclick=()=>{ download(`名片資料_${today()}.json`,JSON.stringify({version:2,exportedAt:new Date().toISOString(),cards:stripMeta(sortById(cards))},null,1),'application/json'); toast('已下載'); };
 
-const KIND_NAMES={daily:'每日自動',manual:'手動','pre-import':'匯入前','pre-restore':'還原前','pre-wipe':'清空前'};
+const KIND_NAMES={daily:'每日自動',manual:'手動','pre-import':'匯入前','pre-restore':'還原前','pre-wipe':'清空前','pre-transfer':'轉出前'};
 const backupLV=ListView($('#backupList'),{id:'backups',title:'備份清單',sort:{k:'created_at',dir:-1},pageSize:20,empty:'尚無備份。系統會在今天第一次有人使用時自動建立。',cols:[
   {k:'created_at',label:'時間',nw:1,val:b=>fmtTime(b.created_at),sort:b=>b.created_at||''},{k:'kind',label:'類型',val:b=>KIND_NAMES[b.kind]||b.kind},
   {k:'count',label:'筆數',sort:b=>String(b.count).padStart(9,'0')},{k:'created_by',label:'建立者',m:1}],
@@ -737,9 +751,9 @@ async function renderBackups(){
   try{
     const r=await api('backups');
     $('#backupStat').textContent=r.backups.length?`共 ${r.backups.length} 份`:'尚無備份';
-    api('images/stats').then(s=>{ $('#imgStat').textContent=`目前圖片 ${s.count} 張（其中原始圖 ${s.originals} 張），約 ${(s.bytes/1048576).toFixed(1)} MB（免費額度每個資料庫 500 MB）。`;
+    if(isAdmin()) api('images/stats').then(s=>{ $('#imgStat').textContent=`目前圖片 ${s.count} 張（其中原始圖 ${s.originals} 張），約 ${(s.bytes/1048576).toFixed(1)} MB（免費額度每個資料庫 500 MB）。`;
       $('#thumbBar').classList.toggle('hidden',!s.noThumb); $('#btnThumbs').textContent=`為舊圖片產生縮圖（${s.noThumb} 張）`; }).catch(()=>{});
-    api('ai/status').then(renderAi).catch(()=>{});
+    if(isAdmin()) api('ai/status').then(renderAi).catch(()=>{});
     backupLV.set(r.backups);
   }catch(e){ alertBox(e.message); }
 }
@@ -750,7 +764,7 @@ $('#backupList').addEventListener('click',e=>{
     if(b.dataset.bj) download(`名片備份_${day}_${id}.json`,JSON.stringify({version:2,backup:r.backup,cards:r.cards},null,1),'application/json');
     else download(`名片備份_${day}_${id}.csv`,toCsv(r.cards),'text/csv;charset=utf-8');
   });
-  if(b.dataset.br) confirmBox(`將以 ${b.dataset.t} 的備份（${b.dataset.n} 筆）取代目前全部名片。\n還原前會自動先備份目前資料。`,()=>busy(null,async()=>{
+  if(b.dataset.br) confirmBox(`將以 ${b.dataset.t} 的備份（${b.dataset.n} 筆）取代本公司目前全部的客戶名片（別家企業不受影響）。\n還原前會自動先備份目前資料。`,()=>busy(null,async()=>{
     const r=await api('backups/'+b.dataset.br+'/restore',{method:'POST',body:{}}); cardVersion=0; await loadCards(true); await renderBackups(); alertBox(`已還原 ${r.count} 筆名片。`);
   }),'確定還原');
 });
@@ -805,11 +819,11 @@ const dlCardsJson=()=>download(`名片資料_清空前備份_${today()}.json`,JS
 $('#btnWipe').onclick=e=>busy(e.target,async()=>{
   const n=await api('wipe');
   const m=openModal(`<h2>清空資料庫</h2><div class="body wipe-box">
-    <div class="notice warn">這個動作會刪除所有人看到的資料，請小心操作。</div>
-    <p><b>會刪除：</b></p><ul><li>名片 ${n.cards} 張（包含標籤）</li><li>掃描暫存 ${n.batches} 個批次、${n.items} 張暫存名片（暫存不在備份裡，清空後無法還原）</li></ul>
+    <div class="notice warn">這個動作會刪除「${esc(n.org||'')}」所有人看到的客戶資料，請小心操作。其他企業的資料不受影響。</div>
+    <p><b>會刪除：</b></p><ul><li>本公司的客戶名片 ${n.cards} 張（包含標籤）</li><li>掃描暫存 ${n.batches} 個批次、${n.items} 張暫存名片（暫存不在備份裡，清空後無法還原）</li></ul>
     <p><b>會保留：</b>所有帳號與密碼、備份紀錄、操作紀錄。</p>
     <p><b>步驟 1</b>　先把目前的名片下載到電腦保存：<br><button class="btn" data-dl>下載名片備份（JSON）</button> <span class="muted" data-dlok></span></p>
-    <p><b>步驟 2</b>　<label><input type="checkbox" data-img> 一併刪除全部圖片（${n.images} 張，刪除後<b>無法復原</b>；不勾選則圖片保留，還原備份後名片圖片仍在）</label></p>
+    <p><b>步驟 2</b>　<label><input type="checkbox" data-img> 一併刪除本公司客戶名片的圖片（${n.images} 張，刪除後<b>無法復原</b>；不勾選則圖片保留，還原備份後名片圖片仍在）</label></p>
     <p><b>步驟 3</b>　請輸入「<b>${WIPE_PHRASE}</b>」確認：<br><input data-ph autocomplete="off" placeholder="${WIPE_PHRASE}"></p>
   </div><div class="foot"><button class="btn" data-n>取消</button><button class="btn danger" data-y disabled>確定清空</button></div>`,1);
   let dl=false; const y=m.querySelector('[data-y]'), ph=m.querySelector('[data-ph]');

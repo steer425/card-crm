@@ -121,6 +121,7 @@
   <main>
     <!-- 客戶名片 -->
     <div id="tab-cards">
+      <div class="notice warn hidden" id="noOrgNote"></div>
       <form class="panel pad search-panel" id="searchForm" autocomplete="off">
         <div class="fuzzy-row"><label for="sf_any">🔍 模糊搜尋（全部欄位）</label><input type="search" id="sf_any" data-fz placeholder="輸入任何關鍵字：公司、姓名、電話、Email、地址、標籤⋯ 多個關鍵字用空白隔開，打錯一兩個字也找得到"></div>
         <div class="sgrid">
@@ -154,6 +155,8 @@
           <span class="spacer"></span>
           <button type="button" class="btn" id="btnTagMgr">標籤管理</button>
           <button type="button" class="btn" id="btnBulkTag" title="對目前查詢結果加上或移除標籤">批次標籤</button>
+          <button type="button" class="btn hidden" id="btnBulkOwner" title="把目前查詢結果的名片指定給本公司的負責人">指定負責人</button>
+          <button type="button" class="btn hidden" id="btnTransfer" title="把目前查詢結果的名片移轉給別家企業">轉出</button>
           <button type="button" class="btn" id="btnCopyEmails" title="複製目前查詢結果的 Email，方便群發">複製 Email</button>
           <button type="button" class="btn pri" id="btnAdd">＋ 新增名片</button>
         </div>
@@ -439,24 +442,24 @@
     <!-- 資料與備份 -->
     <div id="tab-data" class="hidden">
       <div class="panel pad">
-        <div class="notice">名片存在雲端資料庫，所有人看到同一份。系統每天第一次有人使用時自動備份一次，保留最近 30 天；匯入與還原前也會自動先備份。</div>
+        <div class="notice">客戶名片屬於公司：這裡的匯出、備份、還原、匯入都只針對<b>本公司</b>的客戶名片，別家企業的資料看不到也不受影響。系統每天第一次有人使用時自動備份一次，保留最近 30 天；匯入、還原、轉出前也會自動先備份。</div>
         <h3 class="h">匯出目前資料</h3>
         <button class="btn" id="btnExpCsv">下載名片 CSV（Excel 可開）</button>
         <button class="btn" id="btnExpJson">下載名片 JSON</button>
         <h3 class="h">備份</h3>
         <div class="toolbar"><button class="btn pri" id="btnBackupNow">立即備份</button><span class="stat" id="backupStat"></span></div>
-        <p class="muted">備份只包含名片文字資料；名片圖片與個人照片另外存放，還原備份不會影響圖片。<span id="imgStat"></span></p>
+        <p class="muted">備份只包含名片文字資料；名片圖片與個人照片另外存放，還原備份不會影響圖片。<span id="imgStat" class="sys-only"></span></p>
         <div class="toolbar hidden" id="thumbBar"><button class="btn" id="btnThumbs">為舊圖片產生縮圖</button><span class="stat" id="thumbStat"></span></div>
-        <h3 class="h">AI 名片辨識</h3>
-        <div id="aiBox" class="ai-box"><span class="muted">載入中…</span></div>
+        <div class="sys-only"><h3 class="h">AI 名片辨識</h3>
+        <div id="aiBox" class="ai-box"><span class="muted">載入中…</span></div></div>
         <h3 class="h">備份清單</h3>
         <div id="backupList"></div>
         <h3 class="h">匯入名片</h3>
         <p class="muted">支援原始「名片資料管理」CSV、本系統匯出的 CSV／JSON，以及舊版單機 CRM 的 JSON 備份。名片編號相同者更新，不同者新增；匯入前會自動備份。檔案最多 20 MB、20000 筆。</p>
         <input type="file" id="fileImport" accept=".csv,.json,text/csv,application/json">
-        <h3 class="h wipe-h">清空資料庫</h3>
-        <p class="muted">刪除全部名片（含標籤）與掃描暫存批次，帳號、備份與操作紀錄會保留。執行前系統會先自動備份，必要時可從上方「備份」還原名片。</p>
-        <button class="btn danger" id="btnWipe">清空資料庫…</button>
+        <div class="sys-only"><h3 class="h wipe-h">清空資料庫</h3>
+        <p class="muted">刪除本公司全部客戶名片（含標籤）與掃描暫存批次（別家企業不受影響），帳號、備份與操作紀錄會保留。執行前系統會先自動備份，必要時可從上方「備份」還原名片。</p>
+        <button class="btn danger" id="btnWipe">清空資料庫…</button></div>
       </div>
     </div>
 

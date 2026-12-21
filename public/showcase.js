@@ -121,7 +121,7 @@ function viewCard(id){
             ${sid?progImg(sid,`alt="名片${s.label}" data-zoom="${esc(sid)}" data-zt="名片${s.label}"`):`<div class="empty">尚無名片${s.label}圖片</div>`}
             <button class="arrow r" data-flip title="翻面">›</button>
           </div>
-          ${canEdit()?`<div class="sc-act"><button class="btn sm" data-up="${s.k}">${sid?'更換':'上傳'}${s.label}</button>${sid?` <button class="btn sm" data-fix="${s.k}" title="旋轉、重新自動裁切">轉正／裁切</button> <button class="btn sm danger" data-rm="${s.k}">移除</button>`:''}</div>`:''}
+          ${canEditCard(c)?`<div class="sc-act"><button class="btn sm" data-up="${s.k}">${sid?'更換':'上傳'}${s.label}</button>${sid?` <button class="btn sm" data-fix="${s.k}" title="旋轉、重新自動裁切">轉正／裁切</button> <button class="btn sm danger" data-rm="${s.k}">移除</button>`:''}</div>`:''}
         </div>
         <div class="sc-photo">
           <div class="sc-tabs"><b>個人照片</b> <span class="muted">${ph+1} / 3${nPhotos?'':'（尚無照片）'}</span></div>
@@ -131,7 +131,7 @@ function viewCard(id){
             <button class="arrow r" data-ph="1" title="下一張">›</button>
           </div>
           <div class="dots">${PHOTOS.map((k,i)=>`<span class="dot ${i===ph?'on':''} ${c[k]?'has':''}" data-go="${i}"></span>`).join('')}</div>
-          ${canEdit()?`<div class="sc-act"><button class="btn sm" data-up="${PHOTOS[ph]}">${pid?'更換':'上傳'}照片 ${ph+1}</button>${pid?` <button class="btn sm danger" data-rm="${PHOTOS[ph]}">移除</button>`:''}</div>`:''}
+          ${canEditCard(c)?`<div class="sc-act"><button class="btn sm" data-up="${PHOTOS[ph]}">${pid?'更換':'上傳'}照片 ${ph+1}</button>${pid?` <button class="btn sm danger" data-rm="${PHOTOS[ph]}">移除</button>`:''}</div>`:''}
         </div>
       </div>
       <div class="detail"><dl>
@@ -141,7 +141,7 @@ function viewCard(id){
         <dt>最後修改</dt><dd class="muted">${esc(c._by||'')}　${esc(fmtTime(c._v))}</dd>
       </dl></div>
     </div>
-    <div class="foot"><span class="muted" style="margin-right:auto">鍵盤 ← → 可瀏覽個人照片</span><button class="btn" data-co>同公司名片</button><button class="btn" data-rmd title="生日、結婚紀念日等重要日期提醒">🔔 設定提醒</button>${canEdit()?'<button class="btn" data-e>編輯資料</button>':''}<button class="btn pri" data-x>關閉</button></div>`;
+    <div class="foot"><span class="muted" style="margin-right:auto">鍵盤 ← → 可瀏覽個人照片</span><button class="btn" data-co>同公司名片</button><button class="btn" data-rmd title="生日、結婚紀念日等重要日期提醒">🔔 設定提醒</button>${canEditCard(c)?'<button class="btn" data-e>編輯資料</button>':''}<button class="btn pri" data-x>關閉</button></div>`;
     upgradeImgs(box);
   }
   async function setSlot(slot,file){

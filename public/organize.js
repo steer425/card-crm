@@ -251,6 +251,40 @@ $('#btnBulkTag').onclick=()=>{
   });
 };
 $('#btnTagMgr').onclick=tagManager;
+/* ============ v1.22.0 指定負責人、轉出（公司名片管理員；對象＝目前查詢結果） ============ */
+$('#btnBulkOwner').onclick=()=>{
+  const list=filtered(); if(!list.length){ alertBox('目前查詢結果沒有名片'); return; }
+  const m=openModal(`<h2>指定負責人</h2><div class="body"><p style="margin-top:0">把目前查詢結果的 <b>${list.length}</b> 張名片指定給：</p>
+    <div class="field"><label>負責人（本公司人員）</label><select id="boWho"><option value="">（取消負責人）</option>${cardPeople.map(p=>`<option value="${esc(p.email)}">${esc(p.display)}（${esc(p.email)}）</option>`).join('')}</select></div>
+    <p class="muted">負責人可以修改自己負責的名片（即使不是維護人員）；名片清單可以用「負責人」欄排序、篩選。</p><div class="err" id="boErr"></div></div>
+    <div class="foot"><button class="btn" data-n>取消</button><button class="btn pri" data-y>套用</button></div>`,1);
+  m.querySelector('[data-n]').onclick=()=>m.remove();
+  m.querySelector('[data-y]').onclick=()=>busy(m.querySelector('[data-y]'),async()=>{
+    try{ const r=await api('cards/owner',{method:'POST',body:{ids:list.map(c=>c.id),owner:m.querySelector('#boWho').value}});
+      m.remove(); await loadCards(false); toast(`已更新 ${r.changed} 張名片的負責人`); }
+    catch(e){ m.querySelector('#boErr').textContent=e.message; }
+  });
+};
+$('#btnTransfer').onclick=()=>{
+  const list=filtered(); if(!list.length){ alertBox('目前查詢結果沒有名片'); return; }
+  const m=openModal(`<h2>轉出客戶名片到別家企業</h2><div class="body">
+    <div class="notice warn">把目前查詢結果的 <b>${list.length}</b> 張名片移轉給別家企業：對方會收到名片，本公司這邊就看不到了（轉出前自動備份，可從「資料與備份」還原）。</div>
+    <p class="muted">請向對方的公司名片管理員索取<b>企業代碼</b>與<b>加入金鑰</b>（在對方「企業資料」的加入 QR code 連結裡：…/join?c=<b>代碼</b>&amp;k=<b>金鑰</b>，也可以直接貼上整個連結）。${isAdmin()?'系統管理員可以不填金鑰。':''}</p>
+    <div class="field"><label>對方企業代碼或加入連結</label><input type="text" id="tfCode" autocomplete="off" placeholder="例如 abc 或 https://…/join?c=abc&k=…"></div>
+    <div class="field"><label>加入金鑰</label><input type="text" id="tfKey" autocomplete="off"></div>
+    <p class="muted">負責人會清空；對方已有相同名片編號時自動換新編號。</p><div class="err" id="tfErr"></div></div>
+    <div class="foot"><button class="btn" data-n>取消</button><button class="btn danger" data-y>確定轉出</button></div>`,1);
+  const code=m.querySelector('#tfCode'), key=m.querySelector('#tfKey');
+  code.oninput=()=>{ try{ const u=new URL(code.value.trim()); if(u.searchParams.get('c')){ code.value=u.searchParams.get('c'); key.value=u.searchParams.get('k')||''; } }catch(e){} };
+  m.querySelector('[data-n]').onclick=()=>m.remove();
+  m.querySelector('[data-y]').onclick=()=>busy(m.querySelector('[data-y]'),async()=>{
+    if(!code.value.trim()){ m.querySelector('#tfErr').textContent='請輸入對方的企業代碼'; return; }
+    try{ const r=await api('cards/transfer',{method:'POST',body:{ids:list.map(c=>c.id),code:code.value.trim(),key:key.value.trim()}});
+      m.remove(); await loadCards(false);
+      alertBox(`已把 ${r.moved} 張名片轉出到「${r.to.name}」。`+(r.renamed.length?`\n其中 ${r.renamed.length} 張在對方換了新編號：${r.renamed.slice(0,10).map(x=>x.from+'→'+x.to).join('、')}${r.renamed.length>10?'…':''}`:'')); }
+    catch(e){ m.querySelector('#tfErr').textContent=e.message; }
+  });
+};
 /* ============ 標籤管理（分頁）：新增、查看、改名／合併、說明、刪除 ============ */
 async function loadTagDefs(){ try{ tagDefs=(await api('tags')).tags||[]; }catch(e){} return tagDefs; }
 function tagRows(){

@@ -30,9 +30,14 @@ async function orgInit(){
   orgCur=orgOv.mine?orgOv.mine.org_id:(orgOv.orgs.some(o=>o.id===saved)?saved:(orgOv.orgs[0]||{}).id||'');
   if(orgOv.sys&&saved&&orgOv.orgs.some(o=>o.id===saved)) orgCur=saved;
   orgNav();
+  await loadCardPeople();
   if(typeof renderCards==='function') renderCards();
   orgJoinPending();
 }
+// 自己企業的人員（客戶名片「負責人」欄、指定負責人用）
+let cardPeople=[];
+async function loadCardPeople(){ if(typeof scope==='undefined'||!scope||!scope.org) return; try{ cardPeople=(await api(`org/${scope.org}/people`)).people||[]; }catch(e){} }
+const personName=e=>(cardPeople.find(p=>p.email===e)||{}).display||e;
 // 左側選單：企業資料所有人都看得到（沒加入時顯示怎麼加入）；公司名片夾要是人員；管理功能要是公司名片管理員或系統管理員
 function orgNav(){
   const man=orgCanManage();
@@ -133,9 +138,38 @@ async function orgRenderMain(){
         :`<p class="muted">還沒有分公司。${man?'到「組織與人員」新增。':''}</p>`}
     </div>
     ${man?`<div class="panel pad org-qr-panel"><h3 class="h">加入 QR code</h3><div id="orgQrBox"></div></div>`:''}
+    ${man?`<div class="panel pad" id="orgEdPanel"><div class="toolbar" style="margin:0 0 6px"><h3 class="h" style="margin:0">客戶名片維護人員</h3><span class="spacer"></span><button class="btn" id="orgEdSet">設定維護人員</button></div>
+      <p class="muted" style="margin-top:0">客戶名片屬於公司資產，只有本公司的人看得到。這裡指定的群組或個人可以新增、修改、刪除客戶名片（含掃描暫存、標籤、公司聯絡狀態）；其他人只能查看。公司名片管理員一律可以維護，並可以備份、還原、匯出、轉出、指定負責人。</p>
+      <div id="orgEdNow"></div></div>`:''}
     ${sysHtml}`;
   if(man) orgQrRender($('#orgQrBox'));
+  if(man){ orgEdShow(); $('#orgEdSet').onclick=orgEdDialog; }
   if(orgOv.sys) orgMountList();
+}
+// 客戶名片維護人員（v1.22.0）：群組＋個人
+async function orgEdShow(){
+  const ed=orgData.editors||{groups:[],people:[]}, ppl=await orgLoadPeople();
+  const gs=ed.groups.map(id=>(orgData.groups||[]).find(g=>g.id===id)).filter(Boolean);
+  $('#orgEdNow').innerHTML=`<div><label class="muted">群組</label> ${gs.length?gs.map(g=>`<span class="chip">${esc(g.name)}（${g.members.length} 人）</span>`).join(' '):'<span class="muted">（無）</span>'}</div>
+    <div style="margin-top:4px"><label class="muted">個人</label> ${ed.people.length?ed.people.map(e=>`<span class="chip">${esc((ppl.find(p=>p.email===e)||{}).display||e)}</span>`).join(' '):'<span class="muted">（無）</span>'}</div>`;
+}
+async function orgEdDialog(){
+  const ed=orgData.editors||{groups:[],people:[]}, ppl=await orgLoadPeople(), groups=(orgData.groups||[]).filter(g=>!g.deleted);
+  const d=openModal(`<h2>客戶名片維護人員</h2><div class="body">
+    <div class="field"><label>群組（群組成員都可以維護）</label><div class="org-sharepick" data-ed="groups">${groups.length?groups.map(g=>`<label class="chk"><input type="checkbox" value="${esc(g.id)}" ${ed.groups.includes(g.id)?'checked':''}> ${esc(g.name)} <span class="muted">${g.members.length} 人</span></label>`).join(''):'<span class="muted">還沒有群組（到「分享群組」建立）</span>'}</div></div>
+    <div class="field"><label>個人（<span data-n2>${ed.people.length}</span> 人）</label><input type="search" class="org-pfind" placeholder="搜尋人員">
+      <div class="org-sharepick" data-ed="people">${ppl.map(p=>`<label class="chk" data-pn="${esc(p.display+' '+p.email)}"><input type="checkbox" value="${esc(p.email)}" ${ed.people.includes(p.email)?'checked':''}> ${esc(p.display)}</label>`).join('')}</div></div>
+    <div class="err" data-err></div></div><div class="foot"><button class="btn" data-n>取消</button><button class="btn pri" data-y>儲存</button></div>`,1);
+  d.querySelector('.org-pfind').oninput=e=>{ const t=e.target.value.trim().toLowerCase(); d.querySelectorAll('[data-pn]').forEach(l=>l.classList.toggle('hidden',!!t&&!l.dataset.pn.toLowerCase().includes(t))); };
+  d.addEventListener('change',()=>{ d.querySelector('[data-n2]').textContent=d.querySelectorAll('[data-ed=people] input:checked').length; });
+  d.querySelector('[data-n]').onclick=()=>d.remove();
+  d.querySelector('[data-y]').onclick=()=>busy(d.querySelector('[data-y]'),async()=>{
+    const pick=f=>[...d.querySelectorAll(`[data-ed=${f}] input:checked`)].map(i=>i.value);
+    try{ const r=await api(`org/${orgCur}/editors`,{method:'PUT',body:{groups:pick('groups'),people:pick('people'),_v:orgData.org._v}});
+      orgData.editors=r.editors; orgData.org._v=r._v; d.remove(); orgEdShow(); toast('已儲存維護人員');
+      if(scope&&scope.org===orgCur){ const m=await api('me'); scope=m.scope; } }
+    catch(e){ d.querySelector('[data-err]').textContent=e.message; }
+  });
 }
 function orgMountList(){
   const b=$('#orgListBox'); if(!b) return;

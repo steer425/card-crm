@@ -8,14 +8,14 @@ const { chromium } = require('playwright');
 const BASE = process.env.BASE || 'http://localhost:8788';
 // [分頁, 功能名稱, 必須看得到的元素（CSS selector）]
 const FEATURES = [
-  ['cards', '客戶名片：查詢與清單', ['#searchForm', '#cardList [data-lv-view]', '#cardList [data-lv-colbtn]', '#cardList [data-lv-exp]']],
+  ['cards', '客戶名片：查詢與清單', ['#searchForm', '#cardList [data-lv-view]', '#cardList [data-lv-colbtn]', '#cardList [data-lv-exp]', '#btnBulkOwner', '#btnTransfer']],
   ['add', '新增客戶（相機、上傳照片、正反面）', ['#tab-add .scan-grid', '#btnCam', '#addSides .add-side[data-side=front]', '#addSides .add-side[data-side=back]']],
   ['remind', '重要日期提醒（近期提醒、清單、新增、同步到 Google 行事曆）', ['#rmSoon', '#rmNew', '#rmCal', '#rmFind', '#rmList [data-lv-view]', '#rmList [data-lv-exp]']],
   ['myscan', '我的名片：名片掃描（拍照／上傳、AI 辨識、所有欄位、存檔）', ['#msCam', '#tab-myscan label[for=msFile]', '#msSides .add-side[data-side=front]', '#msGrid input[name=name]', '#msGrid input[name=fax]', '#msSave']],
   ['myedit', '我的名片：編輯名片（公司認證、專屬連結、付費自訂連結名稱、照片、所有欄位、儲存／離開）', ['#meOrg #meOrgFill', '#meSlug code', '#meSlugIn', '#meImgs .mc-img[data-k=photo]', '#meGrid textarea[name=intro]', '#meSave', '#meLeave']],
   ['myline', '我的名片：LINE 名片（Flex 預覽、設定、分享）', ['#mlTheme .mc-sw', '#mlPrev .fx-bubble', '#mlShare', '#mlCopy', '#mlLink']],
   ['myweb', '我的名片：網頁名片（公開、顏色、公開欄位、預覽）', ['#mwPub', '#mwShow input', '#mwPrev .wc', '#mwSave', '#mwOpen']],
-  ['org', '企業資料（多語名稱、logo、多語地址、分公司、企業代碼、加入 QR code；系統管理員：企業清單、新增企業）', ['#orgMain .org-prof', '#orgEdit', '#orgLogo', '#orgQrBox svg', '#orgQrBox [data-qrnew]', '#orgNew', '#orgListBox [data-lv-view]']],
+  ['org', '企業資料（多語名稱、logo、多語地址、分公司、企業代碼、加入 QR code；系統管理員：企業清單、新增企業）', ['#orgMain .org-prof', '#orgEdit', '#orgLogo', '#orgQrBox svg', '#orgQrBox [data-qrnew]', '#orgNew', '#orgListBox [data-lv-view]', '#orgEdPanel #orgEdSet']],
   ['orgcards', '公司名片夾（同事名片、群組／個人分享設定）', ['#ocFind', '#ocMyShare', '#ocList [data-lv-view]', '#ocList [data-lv-exp]']],
   ['orgppl', '組織與人員（分公司、部門、人員資料、狀態、移除／還原、加入人員、QR code）', ['#ouNewBranch', '#ouNewDept', '#ouDel', '#opFind', '#opDel', '#opQr', '#opAdd', '#opList [data-lv-view]', '#opList [data-opedit]']],
   ['orgrev', '名片審查（核准／退回／撤銷標章）', ['#orvState', '#orvList [data-lv-view]']],
@@ -73,6 +73,32 @@ for (const [label, opt] of [['電腦 1024', { viewport: { width: 1024, height: 7
     ok((await p.$eval('#sideNav', e => e.getBoundingClientRect().width)) < 80, `${label}｜左側選單可收合`);
     await p.click('#navToggle');
     ok(await p.isVisible('#shortcuts #btnShortcuts'), `${label}｜標題區有捷徑管理`);
+    // v1.22.0 客戶名片屬於企業：維護人員設定、指定負責人、轉出；沒有企業的人看不到客戶名片
+    await p.click('#sideNav button[data-tab=org]'); await p.waitForTimeout(500);
+    await p.click('#orgEdSet'); await p.waitForTimeout(400);
+    ok(await p.isVisible('.modal [data-ed=people] input') , `${label}｜企業資料：設定客戶名片維護人員（群組／個人）`);
+    await p.evaluate(() => document.querySelectorAll('#modalRoot > *').forEach(m => m.remove()));
+    await p.click('#sideNav button[data-tab=cards]'); await p.waitForTimeout(300);
+    await p.fill('#sf_any', '___沒有這種名片___'); await p.waitForTimeout(400);
+    await p.fill('#sf_any', ''); await p.waitForTimeout(300);
+    await p.click('#btnBulkOwner'); await p.waitForTimeout(300);
+    ok(await p.isVisible('.modal #boWho'), `${label}｜指定負責人：可選本公司人員`);
+    await p.evaluate(() => document.querySelectorAll('#modalRoot > *').forEach(m => m.remove()));
+    await p.click('#btnTransfer'); await p.waitForTimeout(300);
+    await p.fill('.modal #tfCode', BASE + '/join?c=abc&k=KEY123'); await p.dispatchEvent('.modal #tfCode', 'input');
+    ok(await p.inputValue('.modal #tfCode') === 'abc' && await p.inputValue('.modal #tfKey') === 'KEY123', `${label}｜轉出：貼上對方加入連結自動帶入代碼與金鑰`);
+    await p.evaluate(() => document.querySelectorAll('#modalRoot > *').forEach(m => m.remove()));
+    const noOrg = await p.evaluate(async () => {
+      const e = 'uinoorg' + Date.now().toString(36) + '@test.tw';
+      await api('users', { method: 'POST', body: { email: e, display: '沒企業', role: 'editor' } });
+      const fmh = scope.org; await api(`org/${fmh}/members/${encodeURIComponent(e)}`, { method: 'DELETE' });
+      return e;
+    });
+    await p.evaluate(e => localStorage.setItem('crm_dev_email', e), noOrg); await p.reload(); await p.waitForSelector('#cardList .lv-bar');
+    ok(await p.isVisible('#noOrgNote') && !(await p.isVisible('#sideNav button[data-tab=data]')) && !(await p.isVisible('#btnAdd')), `${label}｜沒有企業的人：提示加入企業、看不到客戶名片、不能新增`);
+    ok(await p.evaluate(() => cards.length === 0), `${label}｜沒有企業的人：客戶名片是空的`);
+    await p.evaluate(() => localStorage.setItem('crm_dev_email', 'admin@example.com')); await p.reload(); await p.waitForSelector('#cardList .lv-bar');
+    ok(!(await p.isVisible('#noOrgNote')), `${label}｜切回 fmh 管理員：看得到客戶名片`);
     await p.click('#sideNav button[data-tab=add]'); await p.waitForTimeout(300);
     ok(await p.isVisible('#btnAddPhone'), `${label}｜新增客戶：有「用手機拍」（QR code）`);
     await p.click('#sideNav button[data-tab=myscan]'); await p.waitForTimeout(300);
