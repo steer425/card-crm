@@ -33,7 +33,7 @@ const FEATURES = [
   ['history', '歷史資料（匯入、資料庫比對、逐筆比對、併入辨識資料、暫存清空）', ['#hsFile', '#hsData', '#hsUseDb', '#hsStepAll', '#hsRecFill', '#hsClrList', '#hsClearAll']],
   ['tags', '標籤管理', ['#btnTagNew', '#tagList']],
   ['cstatus', '聯絡狀態管理', ['#btnCsNew', '#csList tbody tr']],
-  ['users', '帳號管理', ['#btnAddUser', '#uFind', '#uOrgF', '#uAll', '#uMove', '#userList [data-usel]']],
+  ['users', '帳號管理', ['#btnAddUser', '#oaSetup', '#uFind', '#uOrgF', '#uAll', '#uMove', '#userList [data-usel]']],
   ['data', '資料與備份：匯出／備份／還原／匯入／清空', ['#btnExpCsv', '#btnExpJson', '#btnBackupNow', '#backupList [data-br]', '#backupList [data-bj]', '#fileImport', '#btnWipe', '#aiBox']],
   ['audit', '操作紀錄', ['#auditList']],
   ['mycards', '名片方案管理（LIFF ID、收費說明、方案清單）', ['#mpLiff', '#mpNote', '#mpList .lv-bar']],
@@ -44,7 +44,7 @@ const ok = (cond, msg) => { console.log((cond ? '✅ ' : '❌ ') + msg); if (!co
 const br = await chromium.launch();
 const errs = [];
 for (const [label, opt] of [['電腦 1024', { viewport: { width: 1024, height: 768 } }], ['手機 390', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]]) {
-  const ctx = await br.newContext(opt);
+  const ctx = await br.newContext(process.env.SHOT ? { ...opt, deviceScaleFactor: 2 } : opt);   // SHOT＝截圖存放資料夾
   const p = await ctx.newPage();
   p.on('pageerror', e => errs.push(`${label}: ${e.message}`));
   p.on('dialog', d => d.dismiss());
@@ -292,6 +292,45 @@ for (const [label, opt] of [['電腦 1024', { viewport: { width: 1024, height: 7
     await p.click('#toRegister'); await p.waitForTimeout(800);
     ok(await p.isVisible('#rgOrg') && (await p.textContent('#rgOrg')).includes('新興科技未來') && await p.inputValue('#rgOrg') === '', `${label}｜申請帳號：可選公司，預設不選（人人股份有限公司）`);
     await p.click('#toLogin');
+    // v1.26.0 Google／LINE 登入：攔下 Google／LINE 的登入頁，直接帶回模擬的身分
+    {
+      await p.waitForSelector('#lgOauth .oa-google');
+      ok(await p.isVisible('#lgOauth .oa-line'), `${label}｜登入頁：有 Google、LINE 登入按鈕`);
+      const sub = 'ui' + Date.now(), om = `${sub}@gmail.com`;
+      const idp = async route => { const u = new URL(route.request().url()), q = u.searchParams;
+        const c = Buffer.from(JSON.stringify({ sub, name: 'UI LINE 使用者', email: u.host.includes('google') ? om : '' })).toString('base64url');
+        await route.fulfill({ contentType: 'text/html', body: `<script>location.replace(${JSON.stringify(q.get('redirect_uri') + '?code=' + c + '&state=' + q.get('state'))})</script>` }); };
+      await p.route('https://access.line.me/**', idp); await p.route('https://accounts.google.com/**', idp);
+      await p.route('**/api/register', r => r.continue({ headers: { ...r.request().headers(), 'CF-Connecting-IP': `10.81.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` } }));
+      await p.click('#lgOauth .oa-line'); await p.waitForSelector('#oauthView:not(.hidden)');
+      ok((await p.textContent('#oaWho')).includes('UI LINE 使用者') && await p.isVisible('#oaApply') && !p.url().includes('oauth='), `${label}｜LINE 第一次登入：可綁定既有帳號或申請新帳號`);
+      if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}/2_first_${mobile ? 'm' : 'pc'}.png`, fullPage: true });
+      await p.click('#oaApply'); await p.waitForTimeout(500);
+      ok(!(await p.isVisible('#rgPass')) && await p.inputValue('#rgName') === 'UI LINE 使用者', `${label}｜用 LINE 申請：不用設定密碼，帶入姓名`);
+      if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}/3_apply_${mobile ? 'm' : 'pc'}.png`, fullPage: true });
+      await p.fill('#rgEmail', om); await p.click('#rgSubmit'); await p.waitForSelector('#rgDone:not(.hidden)');
+      ok((await p.textContent('#rgDone')).includes('用 LINE 登入'), `${label}｜用 LINE 申請：送出成功`);
+      await p.click('#rgBack'); if (process.env.SHOT) { await p.waitForTimeout(500); await p.screenshot({ path: `${process.env.SHOT}/1_login_${mobile ? 'm' : 'pc'}.png` }); }
+      await p.waitForSelector('#lgOauth .oa-line'); await p.click('#lgOauth .oa-line'); await p.waitForFunction(() => document.querySelector('#lgErr').textContent.includes('等管理員審核'));
+      ok(true, `${label}｜核准前用 LINE 登入：顯示等待審核`);
+      await fetch(BASE + '/api/users/' + encodeURIComponent(om), { method: 'PUT', headers: { 'X-CRM': '1', 'X-Dev-Email': 'admin@example.com', 'Content-Type': 'application/json' }, body: '{"status":"approved","role":"viewer"}' });
+      await p.click('#lgOauth .oa-line'); await p.waitForSelector('#appView:not(.hidden)');
+      await p.click('#btnMyAcct'); await p.waitForSelector('#maOauth [data-oa-unlink=line]');
+      ok(await p.isVisible('#maOauth [data-oa-link=google]'), `${label}｜我的帳號：顯示 LINE 已綁定、Google 可綁定`);
+      await p.click('#maOauth [data-oa-link=google]'); await p.waitForSelector('#maOauth [data-oa-unlink=google]');
+      ok(true, `${label}｜我的帳號：綁定 Google 成功`);
+      if (process.env.SHOT) { await p.waitForTimeout(300); await p.screenshot({ path: `${process.env.SHOT}/4_account_${mobile ? 'm' : 'pc'}.png` }); }
+      await p.click('#maOauth [data-oa-unlink=google]'); await p.locator('.modal [data-y]').last().click(); await p.waitForSelector('#maOauth [data-oa-link=google]');
+      ok(true, `${label}｜我的帳號：解除 Google 綁定`);
+      await as('admin@example.com'); await ctx.clearCookies(); await go('users');
+      await p.click('#oaSetup summary'); await p.waitForSelector('#oaSetupBox code');
+      ok((await p.textContent('#oaSetupBox')).includes('/api/oauth/line/callback'), `${label}｜帳號管理：顯示第三方登入設定與回呼網址`);
+      if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}/5_admin_${mobile ? 'm' : 'pc'}.png` });
+      await p.click(`#userList [data-ue="${om}"]`); await p.click('.modal [data-uunlink=line]'); await p.locator('.modal [data-y]').last().click(); await p.waitForTimeout(800);
+      ok(!(await p.evaluate(m => usersCache.find(u => u.email === m).logins.length, om)), `${label}｜帳號管理：解除使用者的 LINE 綁定`);
+      await p.evaluate(m => api('users/' + encodeURIComponent(m), { method: 'DELETE' }), om);
+      await as(''); await ctx.clearCookies(); await p.goto(BASE + '/'); await p.reload(); await p.waitForSelector('#loginForm');
+    }
     await p.fill('#lgPass', 'Secret123'); await p.click('#lgEye');
     ok(await p.getAttribute('#lgPass', 'type') === 'text' && (await p.textContent('#lgEye')) === '隱藏密碼', `${label}｜登入頁：顯示密碼`);
     await p.click('#lgEye'); ok(await p.getAttribute('#lgPass', 'type') === 'password', `${label}｜登入頁：再按一次隱藏密碼`);

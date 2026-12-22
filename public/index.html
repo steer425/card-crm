@@ -24,8 +24,25 @@
     <div class="field"><label for="lgPass">密碼</label><div class="pw-row"><input type="password" id="lgPass" name="password" autocomplete="current-password" maxlength="100" required><button type="button" class="btn" id="lgEye" aria-pressed="false" aria-controls="lgPass">顯示密碼</button></div></div>
     <div class="err" id="lgErr"></div>
     <button class="btn pri" style="width:100%;padding:10px" type="submit" id="lgSubmit">登入</button>
+    <div id="lgOauth" class="hidden"></div>
     <p class="sub" style="margin-top:16px;text-align:center">還沒有帳號？<a href="#" id="toRegister">申請帳號</a></p>
     <p style="text-align:center;margin:6px 0 0"><a href="#" id="toForgot">忘記密碼</a></p>
+  </form>
+</section>
+
+<!-- 第一次用 Google／LINE 登入：綁定既有帳號，或申請新帳號（v1.26.0） -->
+<section id="oauthView" class="center-view hidden">
+  <form class="login-box" id="oauthForm" autocomplete="on">
+    <h1>還差一步</h1>
+    <div class="ok-box" id="oaWho" style="margin-top:12px"></div>
+    <p id="oaHint"></p>
+    <div class="field"><label for="oaUser">帳號（或 Email）</label><input type="text" id="oaUser" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="200" required></div>
+    <div class="field"><label for="oaPass">密碼</label><input type="password" id="oaPass" autocomplete="current-password" maxlength="100" required></div>
+    <div class="err" id="oaErr"></div>
+    <button class="btn pri" style="width:100%;padding:10px" type="submit" id="oaSubmit">綁定並登入</button>
+    <p class="muted hidden" id="oaForgot">忘記密碼或沒有設定過密碼？請回登入頁按「忘記密碼」，由管理員重設後再綁定。</p>
+    <div id="oaNew"><div class="oa-or"><span>還沒有帳號</span></div><button type="button" class="btn" style="width:100%;padding:10px" id="oaApply">申請新帳號</button></div>
+    <p style="text-align:center;margin:16px 0 0"><a href="#" id="oaBack">返回登入</a></p>
   </form>
 </section>
 
@@ -49,12 +66,12 @@
 <section id="registerView" class="center-view hidden">
   <form class="login-box wide" id="registerForm" autocomplete="on">
     <h1>申請帳號</h1>
-    <p class="sub">填寫以下資料送出，管理員核准後即可用這組帳號密碼登入。<a href="#" id="toLogin">返回登入</a></p>
+    <p class="sub"><span id="rgSub"></span><a href="#" id="toLogin">返回登入</a></p>
     <div id="rgDone" class="ok-box hidden"></div>
     <div id="rgFields">
-      <div class="field"><label for="rgUser">帳號名稱 *</label><input type="text" id="rgUser" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="30" required placeholder="3～30 個英文字母、數字或 . _ -"></div>
+      <div id="rgPwF"><div class="field"><label for="rgUser">帳號名稱 *</label><input type="text" id="rgUser" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="30" required placeholder="3～30 個英文字母、數字或 . _ -"></div>
       <div class="field"><label for="rgPass">密碼 *</label><input type="password" id="rgPass" autocomplete="new-password" maxlength="100" required placeholder="至少 8 個字，需有英文字母和數字"></div>
-      <div class="field"><label for="rgPass2">再輸入一次密碼 *</label><input type="password" id="rgPass2" autocomplete="new-password" maxlength="100" required></div>
+      <div class="field"><label for="rgPass2">再輸入一次密碼 *</label><input type="password" id="rgPass2" autocomplete="new-password" maxlength="100" required></div></div>
       <div class="field"><label for="rgName">姓名 *</label><input type="text" id="rgName" autocomplete="name" maxlength="50" required></div>
       <div class="field"><label for="rgEmail">Email *</label><input type="email" id="rgEmail" autocomplete="email" maxlength="200" required></div>
       <div class="field" id="rgOrgF"><label for="rgOrg">要加入的公司</label><select id="rgOrg"></select></div>
@@ -479,6 +496,7 @@
     <div id="tab-users" class="hidden">
       <div class="toolbar"><span class="stat">新使用者用自己的 Email 登入後會送出申請，核准後才看得到名片。角色：管理員＝全部權限；編輯者＝可新增/修改/刪除名片；檢視者＝只能查看。</span>
         <span class="spacer"></span><button class="btn pri" id="btnAddUser">＋ 直接加入帳號</button></div>
+      <details id="oaSetup"><summary>Google／LINE 登入設定</summary><div class="panel pad" id="oaSetupBox"></div></details>
       <div id="pwPanel" class="hidden"><h3 class="h">忘記密碼申請</h3>
         <p class="muted" style="margin-top:0">任何人都可以在登入頁送出申請。重設前請先用帳號登記的電話或公司內部的方式聯絡本人，確認真的是他申請的，不要只依申請時留的聯絡方式。</p>
         <div class="panel" id="pwList"></div><h3 class="h">帳號清單</h3></div>
@@ -637,6 +655,7 @@
 <script src="reminders.js"></script>
 <script src="org.js"></script>
 <script src="orgapply.js"></script>
+<script src="oauth.js"></script>
 <script src="projects.js"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev -c wrangler.dev.jsonc --var AI_MOCK:1 --var DEV_MODE:true --var ADMIN_EMAILS:admin@example.com --port 8788",
+    "dev": "wrangler dev -c wrangler.dev.jsonc --var AI_MOCK:1 --var OAUTH_MOCK:1 --var GOOGLE_CLIENT_ID:dev-google --var GOOGLE_CLIENT_SECRET:dev --var LINE_CHANNEL_ID:dev-line --var LINE_CHANNEL_SECRET:dev --var DEV_MODE:true --var ADMIN_EMAILS:admin@example.com --port 8788",
     "test": "node tests/run.js",
     "test:ui": "node tests/ui.js",
     "test:img": "node tests/imgfix.js"

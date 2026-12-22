@@ -1487,6 +1487,104 @@ ok(['user_apply', 'user_approve', 'card_create', 'card_update', 'card_delete', '
   await call(ADMIN, 'org/' + oc, 'DELETE');
 }
 
+// ---- v1.26.0 Google／LINE 登入 ----
+{
+  const { checkIdToken, handleOauth } = await import('../lib/oauth.js');
+  const { createHmac, createHash } = await import('node:crypto');
+  const env = { GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gs', LINE_CHANNEL_ID: '123', LINE_CHANNEL_SECRET: 'ls' };
+  const b64 = o => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)).toString('base64url');
+  const tok = (c, secret = 'ls', alg = 'HS256') => { const x = b64({ alg }) + '.' + b64(c); return x + '.' + createHmac('sha256', secret).update(x).digest('base64url'); };
+  const exp = Math.floor(Date.now() / 1000) + 600;
+  const bad = async (...a) => { try { await checkIdToken(...a); return false; } catch { return true; } };
+  const L = { iss: 'https://access.line.me', aud: '123', sub: 'U1', exp, nonce: 'n', name: '小明', email: 'x@gmail.com' }, G = { iss: 'https://accounts.google.com', aud: 'gid', sub: 'g1', exp, nonce: 'n', email: 'A@Gmail.com', email_verified: true };
+  const l = await checkIdToken('line', tok(L), env, 'n'), g = await checkIdToken('google', tok(G), env, 'n');
+  ok(l.sub === 'U1' && !l.email_ok && !l.authoritative && g.email === 'a@gmail.com' && g.email_ok && g.authoritative, 'ID token：有效憑證通過；LINE 的 Email 不當作已驗證');
+  ok(await bad('line', tok(L, 'other'), env, 'n') && await bad('line', tok(L, 'ls', 'none'), env, 'n'), 'ID token：LINE 簽章不對被拒');
+  ok(await bad('google', tok({ ...G, aud: 'x' }), env, 'n') && await bad('google', tok({ ...G, iss: 'https://evil' }), env, 'n') && await bad('google', tok({ ...G, exp: 1 }), env, 'n') && await bad('google', tok(G), env, 'm') && await bad('google', tok({ ...G, nonce: undefined }), env, ''), 'ID token：對象、發行者、期限、nonce 不對被拒');
+  ok(!(await checkIdToken('google', tok({ ...G, email: 'a@corp.tw' }), env, 'n')).authoritative && !(await checkIdToken('google', tok({ ...G, email_verified: false }), env, 'n')).email_ok, 'ID token：非 Gmail／Workspace 或未驗證的 Email 不拿來對應帳號');
+  // 用假的 token 端點跑完整的換取流程（PKCE、redirect_uri、金鑰）
+  {
+    const st = { bind: () => st, first: async () => null, run: async () => ({ meta: { changes: 1 } }), all: async () => ({ results: [] }) }, db = { prepare: () => st, batch: async () => [] };
+    const url = new URL('https://crm.test/api/oauth/line/start');
+    const s = await handleOauth({ db, env, request: new Request(url, { method: 'POST' }), url, seg: ['oauth', 'line', 'start'], method: 'POST', body: {} });
+    const q = new URL((await s.json()).url).searchParams, ck = s.headers.get('Set-Cookie').split(';')[0];
+    const real = globalThis.fetch; let sent;
+    globalThis.fetch = async (u, o) => { sent = { u: String(u), b: o.body }; return new Response(JSON.stringify({ id_token: tok({ ...L, nonce: q.get('nonce') }) })); };
+    const cb = new URL('https://crm.test/api/oauth/line/callback?code=abc&state=' + q.get('state'));
+    const r2 = await handleOauth({ db, env, request: new Request(cb, { headers: { Cookie: ck } }), url: cb, seg: ['oauth', 'line', 'callback'], method: 'GET', body: {} });
+    globalThis.fetch = real;
+    ok(r2.headers.get('Location') === '/#oauth=new' && sent.u === 'https://api.line.me/oauth2/v2.1/token' && sent.b.get('redirect_uri') === q.get('redirect_uri') && sent.b.get('client_secret') === 'ls'
+      && createHash('sha256').update(sent.b.get('code_verifier')).digest('base64url') === q.get('code_challenge') && !q.toString().includes('ls&'), '第三方登入：換取身分時 PKCE、回呼網址、金鑰正確，金鑰不出現在網址');
+    let code = 0; try { await handleOauth({ db, env: {}, request: new Request(url, { method: 'POST' }), url, seg: ['oauth', 'google', 'start'], method: 'POST', body: {} }); } catch (e) { code = e.status; }
+    ok(code === 503, '第三方登入：沒有設定金鑰時回 503');
+  }
+
+  // 模擬瀏覽器（cookie）
+  const Br = () => { const jar = {}; const f = async (path, method = 'GET', body) => {
+    const x = await fetch(BASE + '/api/' + path, { method, redirect: 'manual', headers: { 'X-CRM': '1', 'CF-Connecting-IP': `10.80.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`, ...(body ? { 'Content-Type': 'application/json' } : {}), Cookie: Object.entries(jar).map(([k, v]) => k + '=' + v).join('; ') }, body: body && JSON.stringify(body) });
+    for (const c of x.headers.getSetCookie()) { const [k, v] = c.split(';')[0].split('='); if (v) jar[k] = v; else delete jar[k]; }
+    return { status: x.status, loc: x.headers.get('Location'), data: await x.json().catch(() => null) }; };
+    f.jar = jar;
+    f.oauth = async (p, who, extra) => { const s = await f(`oauth/${p}/start`, 'POST', extra || {}); if (s.status !== 200) return s; return f(`oauth/${p}/callback?code=${b64(who)}&state=${new URL(s.data.url).searchParams.get('state')}`); };
+    return f; };
+  const E_ = encodeURIComponent, PW = 'Abc12345xyz', M = n => `oa${n}${uniq}@test.tw`, S = n => n + uniq;
+  const approve = m => call(ADMIN, 'users/' + E_(m), 'PUT', { status: 'approved', role: 'viewer' });
+  const users = async () => Object.fromEntries((await call(ADMIN, 'users')).data.users.map(u => [u.email, u]));
+  let b = Br();
+  ok((await b('oauth')).data.providers.every(p => p.ready && p.callback.endsWith(`/api/oauth/${p.id}/callback`)) && !JSON.stringify((await b('oauth')).data).includes('secret'), '第三方登入：可讀取啟用狀態與回呼網址，不含金鑰');
+  await b('oauth/google/start', 'POST', {});
+  ok((await b(`oauth/google/callback?code=${b64({ sub: 'x' })}&state=wrong`)).loc === '/#oauth=expired' && (await Br()(`oauth/google/callback?code=${b64({ sub: 'x' })}&state=`)).loc === '/#oauth=expired', '第三方登入：state 不符或別的瀏覽器被拒');
+  // LINE 新的人：申請 → 核准前不能登入 → 核准後直接登入
+  const lw = { sub: S('L1'), name: 'LINE 小明' };
+  r = await b.oauth('line', lw);
+  ok(r.loc === '/#oauth=new' && (await b('me')).status === 401 && (await b('oauth/ticket')).data.name === 'LINE 小明', '新的人：驗證後還沒有登入，只能申請或綁定');
+  ok((await Br()('oauth/ticket')).status === 410 && (await Br()('register', 'POST', { oauth: true, display: 'x', email: M(9) })).status === 410, '新的人：沒有驗證過的瀏覽器不能申請');
+  r = await b('register', 'POST', { oauth: true, display: '小明', email: M(1) });
+  ok(r.status === 201 && (await users())[M(1)].status === 'pending' && (await users())[M(1)].logins.join() === 'line' && (await b.oauth('line', lw)).loc === '/#oauth=pending' && (await b('me')).status === 401, '新的人：送出申請後要等管理員核准');
+  await approve(M(1));
+  r = await b.oauth('line', lw); const me1 = (await b('me')).data;
+  ok(r.loc === '/' && me1.email === M(1) && me1.login === 'line' && me1.scope.reason === 'default', '核准後：LINE 直接登入，沒選公司的在「人人」');
+  // Email 自己填的，不可以被同 Email 的 Google 接管
+  let b2 = Br();
+  r = await b2.oauth('google', { sub: S('G9'), name: 'x', email: M(1).replace('@test.tw', '@gmail.com') });
+  await b2('register', 'POST', { oauth: true, display: 'x', email: 'other@test.tw' });
+  ok(r.loc === '/#oauth=new' && (await users())[M(1).replace('@test.tw', '@gmail.com')] && !(await users())['other@test.tw'], 'Google 申請：一律用 Google 驗證過的 Email，不能改');
+  const self = `self${uniq}@gmail.com`; b2 = Br(); await b2.oauth('line', { sub: S('L2'), name: 'y' }); await b2('register', 'POST', { oauth: true, display: 'y', email: self }); await approve(self);
+  await call(ADMIN, `users/${E_(self)}/unlink`, 'POST', { provider: 'line' });
+  ok((await Br().oauth('google', { sub: S('G2'), email: self })).loc === '/#oauth=new', '安全：自己填的 Email 相同也不會自動合併');
+  // 既有帳密帳號
+  const pwu = `pw${uniq}@gmail.com`, un = 'oapw' + uniq;
+  await Br()('register', 'POST', { username: un, password: PW, display: '帳密', email: pwu }); await approve(pwu);
+  b = Br(); const gw = { sub: S('G3'), name: 'G 帳密', email: pwu };
+  r = await b.oauth('google', gw);
+  ok(r.loc === '/#oauth=new' && (await b('oauth/ticket')).data.exists === true && (await b('me')).status === 401, '安全：有密碼的帳號，Google Email 相同也要先輸入密碼');
+  ok((await b('register', 'POST', { oauth: true, display: 'x' })).status === 409 && (await b('oauth/ticket', 'POST', { username: un, password: 'wrong1234' })).status === 401, '綁定既有帳號：密碼錯被拒，不能重複申請');
+  r = await b('oauth/ticket', 'POST', { username: un, password: PW });
+  ok(r.status === 200 && (await b('me')).data.user.logins[0].provider === 'google' && (await Br().oauth('google', gw)).loc === '/', '綁定既有帳號：密碼正確後綁定並登入，之後直接登入');
+  ok((await b('oauth/ticket')).status === 410, '綁定既有帳號：驗證資料只能用一次');
+  // 我的帳號：綁定／解除
+  ok((await b.oauth('line', { sub: S('L3') }, { link: true })).status === 400, '我的帳號綁定：要輸入目前的密碼');
+  ok((await b.oauth('line', lw, { link: true, current: PW })).loc === '/#oauth=taken', '我的帳號綁定：別人已綁定的 LINE 不能再綁');
+  ok((await b.oauth('line', { sub: S('L3'), name: 'L3' }, { link: true, current: PW })).loc === '/#oauth=linked' && (await b('me')).data.user.logins.length === 2, '我的帳號綁定：同一帳號可同時綁 Google 和 LINE');
+  ok((await b('me/unlink', 'POST', { provider: 'google', current: 'x' })).status === 400 && (await b('me/unlink', 'POST', { provider: 'google', current: PW })).data.logins.length === 1 && (await Br().oauth('google', gw)).loc === '/#oauth=new', '解除綁定：要輸入密碼，解除後不能再用');
+  const b1 = Br(); await b1.oauth('line', lw);
+  ok((await b1('me/unlink', 'POST', { provider: 'line' })).status === 400, '解除綁定：唯一的登入方式不能解除');
+  ok((await call(ED, `users/${E_(M(1))}/unlink`, 'POST', { provider: 'line' })).status === 403 && (await call(ADMIN, `users/${E_(M(1))}/unlink`, 'POST', { provider: 'line' })).status === 200 && (await b1('me')).status === 401, '管理員解除綁定：對方立即登出；一般人不能');
+  // 管理員只填 Email 加入的帳號
+  const add = `add${uniq}@gmail.com`; await call(ADMIN, 'users', 'POST', { email: add, display: '預先加入', role: 'viewer' });
+  ok((await Br().oauth('line', { sub: S('L5'), email: add })).loc === '/#oauth=new' && (await Br().oauth('google', { sub: S('G5'), email: add })).loc === '/', '管理員用 Email 加入的帳號：本人用 Google 可直接登入，LINE 不行');
+  await call(ADMIN, 'users/' + E_(add), 'PUT', { status: 'disabled' });
+  ok((await Br().oauth('google', { sub: S('G5'), email: add })).loc === '/#oauth=disabled', '停用的帳號：第三方登入也被擋');
+  await call(ADMIN, 'users/' + E_(add), 'DELETE');
+  ok((await Br().oauth('google', { sub: S('G5'), email: add })).loc === '/#oauth=new', '刪除帳號：綁定一併刪除');
+  // 被拒絕的第三方申請：別人不能用帳密覆蓋同一個 Email（否則原本的 LINE 會登入別人的帳號）
+  const rej = M(7), b7 = Br(); await b7.oauth('line', { sub: S('L7') }); await b7('register', 'POST', { oauth: true, display: 'z', email: rej }); await call(ADMIN, 'users/' + E_(rej), 'PUT', { status: 'rejected' });
+  ok((await Br()('register', 'POST', { username: 'rj' + uniq, password: PW, display: 'z', email: rej })).status === 409, '安全：已綁定第三方登入的申請不能被別人用同一 Email 覆蓋');
+  const logs = (await call(ADMIN, 'audit')).data.logs;
+  ok(['oauth_link', 'oauth_unlink'].every(x => logs.some(q => q.action === x)), '第三方登入：綁定與解除有操作紀錄');
+  for (const m of [M(1), self, pwu, rej, M(1).replace('@test.tw', '@gmail.com')]) await call(ADMIN, 'users/' + E_(m), 'DELETE');
+}
+
 // ---- 清空資料庫（最後才做；做完從清空前備份還原）----
 {
   const before = (await call(ADMIN, 'wipe')).data;
