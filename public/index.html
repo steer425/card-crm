@@ -57,7 +57,8 @@
       <div class="field"><label for="rgPass2">再輸入一次密碼 *</label><input type="password" id="rgPass2" autocomplete="new-password" maxlength="100" required></div>
       <div class="field"><label for="rgName">姓名 *</label><input type="text" id="rgName" autocomplete="name" maxlength="50" required></div>
       <div class="field"><label for="rgEmail">Email *</label><input type="email" id="rgEmail" autocomplete="email" maxlength="200" required></div>
-      <div class="field"><label for="rgCompany">公司</label><input type="text" id="rgCompany" maxlength="100"></div>
+      <div class="field" id="rgOrgF"><label for="rgOrg">要加入的公司</label><select id="rgOrg"></select></div>
+      <div class="field"><label for="rgCompany">名片上的公司名稱（選填）</label><input type="text" id="rgCompany" maxlength="100"></div>
       <div class="field"><label for="rgDept">部門／職稱</label><input type="text" id="rgDept" maxlength="100"></div>
       <div class="field"><label for="rgPhone">聯絡電話</label><input type="text" id="rgPhone" maxlength="50"></div>
       <div class="field"><label for="rgReason">申請原因</label><textarea id="rgReason" rows="3" maxlength="500"></textarea></div>
@@ -481,6 +482,8 @@
       <div id="pwPanel" class="hidden"><h3 class="h">忘記密碼申請</h3>
         <p class="muted" style="margin-top:0">任何人都可以在登入頁送出申請。重設前請先用帳號登記的電話或公司內部的方式聯絡本人，確認真的是他申請的，不要只依申請時留的聯絡方式。</p>
         <div class="panel" id="pwList"></div><h3 class="h">帳號清單</h3></div>
+      <div class="toolbar"><input type="search" id="uFind" placeholder="搜尋姓名、帳號、Email、公司"><select id="uOrgF" title="依所屬公司篩選"></select>
+        <button class="btn sm" id="uAll">全選查詢結果</button><button class="btn sm" id="uNone">取消勾選</button><button class="btn pri" id="uMove" disabled>更改公司</button></div>
       <div class="panel" id="userList"></div>
     </div>
 

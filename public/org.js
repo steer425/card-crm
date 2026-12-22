@@ -14,7 +14,7 @@ const ORG_RV={'':'未送審',pending:'待審查',approved:'✔ 已認證',change
 const ORG_SHARE={org:'全公司',groups:'指定群組',people:'指定個人',none:'不分享（只有自己和管理員）'};
 const orgLangs=()=>(orgOv&&orgOv.langs)||ORG_LANGS_DEF;
 const orgCanManage=()=>!!orgOv&&(orgOv.sys||(orgOv.mine&&orgOv.mine.role==='admin'));
-const orgIsMember=()=>!!orgOv&&!!orgOv.mine;
+const orgIsMember=()=>!!orgOv&&!!orgOv.mine&&!orgOv.mine.def;   // 預設公司不算（v1.25.0）
 const orgName=id=>(orgOv&&orgOv.names&&orgOv.names[id])||'';
 const orgJoinUrl=o=>`${location.origin}/join?c=${encodeURIComponent(o.code)}&k=${encodeURIComponent(o.join_key)}`;
 const orgUnitName=id=>{ const u=orgData&&orgData.units.find(x=>x.id===id); return u?u.name:''; };
@@ -369,7 +369,7 @@ $('#ouTree').addEventListener('click',e=>{
   if(b.dataset.oudel) confirmBox(`刪除「${u(b.dataset.oudel).name}」？（只做刪除標記，可以還原；底下的部門會一起隱藏）`,()=>busy(null,async()=>{ orgData.units=(await api(`org/${orgCur}/units/${b.dataset.oudel}`,{method:'DELETE'})).units; ouRender(); }),'刪除');
   if(b.dataset.ourest) busy(b,async()=>{ orgData.units=(await api(`org/${orgCur}/units/${b.dataset.ourest}/restore`,{method:'POST',body:{}})).units; ouRender(); });
 });
-const ORG_VIA={seed:'v1.21.0 現有帳號',qr:'掃描 QR code',added:'管理員加入',apply:'公司申請確認',register:'申請帳號時加入'};
+const ORG_VIA={seed:'v1.21.0 現有帳號',qr:'掃描 QR code',added:'管理員加入',apply:'公司申請確認',moved:'系統管理員更改公司',register:'申請帳號時加入'};
 const ORG_ACCT={approved:'',pending:'帳號待核准',rejected:'帳號未通過',disabled:'帳號停用'};
 const opLV=ListView($('#opList'),{id:'org-members',title:'企業人員',sort:{k:'display',dir:1},pageSize:50,mobileView:'cards',empty:'沒有符合的人員。',
   rowClass:r=>r.deleted?'org-del':'',
@@ -598,7 +598,7 @@ function meRenderOrg(){
   const box=$('#meOrg'); if(!box) return;
   const s=mcOrg;
   // 還沒加入企業，或已被原公司移除：顯示公司申請（v1.24.0）
-  if(!s||!s.org||s.removed){
+  if(!s||!s.org||s.removed||s.org.def){
     box.innerHTML=(s&&s.disabled?`<div class="notice warn">你的名片已被公司停用（狀態：${esc(s.status.name)}）。網頁名片與 LINE 名片會顯示「此名片已停用」。</div>`:'')+oaMineHtml();
     oaMineBind();
     return;

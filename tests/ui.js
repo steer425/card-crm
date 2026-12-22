@@ -33,7 +33,7 @@ const FEATURES = [
   ['history', '歷史資料（匯入、資料庫比對、逐筆比對、併入辨識資料、暫存清空）', ['#hsFile', '#hsData', '#hsUseDb', '#hsStepAll', '#hsRecFill', '#hsClrList', '#hsClearAll']],
   ['tags', '標籤管理', ['#btnTagNew', '#tagList']],
   ['cstatus', '聯絡狀態管理', ['#btnCsNew', '#csList tbody tr']],
-  ['users', '帳號管理', ['#btnAddUser', '#userList']],
+  ['users', '帳號管理', ['#btnAddUser', '#uFind', '#uOrgF', '#uAll', '#uMove', '#userList [data-usel]']],
   ['data', '資料與備份：匯出／備份／還原／匯入／清空', ['#btnExpCsv', '#btnExpJson', '#btnBackupNow', '#backupList [data-br]', '#backupList [data-bj]', '#fileImport', '#btnWipe', '#aiBox']],
   ['audit', '操作紀錄', ['#auditList']],
   ['mycards', '名片方案管理（LIFF ID、收費說明、方案清單）', ['#mpLiff', '#mpNote', '#mpList .lv-bar']],
@@ -282,8 +282,16 @@ for (const [label, opt] of [['電腦 1024', { viewport: { width: 1024, height: 7
     await sp.reload(); await sp.waitForTimeout(1000);
     ok(await sp.isVisible('.wc-badge') && !(await sp.isVisible('.wc-wait')), `${label}｜確認：公開網頁名片恢復並顯示公司認證標章`);
     await sp.close();
+    // v1.25.0 批次更改公司
+    await go('users'); await p.fill('#uFind', mail); await p.waitForTimeout(300); await p.click('#uAll');
+    ok((await p.textContent('#uMove')).includes('1 人'), `${label}｜帳號管理：勾選後顯示人數`);
+    await p.click('#uMove'); await p.selectOption('.modal #umOrg', 'default-renren'); await p.click('.modal [data-y]'); await p.waitForTimeout(1200);
+    ok((await p.textContent('#userList')).includes('人人股份有限公司') && await p.isDisabled('#uMove'), `${label}｜帳號管理：批次更改公司成功`);
     // 登入頁
     await as(''); await ctx.clearCookies(); await p.goto(BASE + '/'); await p.reload(); await p.waitForSelector('#loginForm');
+    await p.click('#toRegister'); await p.waitForTimeout(800);
+    ok(await p.isVisible('#rgOrg') && (await p.textContent('#rgOrg')).includes('新興科技未來') && await p.inputValue('#rgOrg') === '', `${label}｜申請帳號：可選公司，預設不選（人人股份有限公司）`);
+    await p.click('#toLogin');
     await p.fill('#lgPass', 'Secret123'); await p.click('#lgEye');
     ok(await p.getAttribute('#lgPass', 'type') === 'text' && (await p.textContent('#lgEye')) === '隱藏密碼', `${label}｜登入頁：顯示密碼`);
     await p.click('#lgEye'); ok(await p.getAttribute('#lgPass', 'type') === 'password', `${label}｜登入頁：再按一次隱藏密碼`);

@@ -97,7 +97,7 @@ const ACTION_NAMES = {card_create:'新增名片',card_update:'修改名片',card
   org_review_request:'名片送公司審查',org_review_approve:'核准名片（公司認證）',org_review_reject:'退回名片',org_review_revoke:'撤銷公司認證',
   card_owner:'指定負責人',card_transfer:'轉出名片到別家企業',org_editors:'設定客戶名片維護人員',org_seed_scope:'客戶資料歸 fmh（v1.22.0）',
   password_forgot:'申請忘記密碼',password_forgot_dismiss:'忘記密碼申請不處理',org_apply:'送出公司申請',org_apply_cancel:'取消公司申請',
-  org_apply_approve:'確認公司申請',org_apply_reject:'否決公司申請（名片暫停瀏覽）',org_apply_release:'解除名片暫停瀏覽'};
+  org_move:'批次更改公司',org_apply_approve:'確認公司申請',org_apply_reject:'否決公司申請（名片暫停瀏覽）',org_apply_release:'解除名片暫停瀏覽'};
 
 /* ---------- 工具 ---------- */
 const $=s=>document.querySelector(s);
@@ -208,8 +208,14 @@ $('#loginForm').addEventListener('submit',async e=>{
 });
 // 從企業 QR code（/join 頁）來申請帳號：申請時一併加入企業（v1.21.0）
 function regJoin(){ try{ const j=JSON.parse(localStorage.getItem('crm_join')||'null'); return j&&j.c&&j.k&&Date.now()-(j.at||0)<2*86400e3?j:null; }catch(e){ return null; } }
+// 公司選單：沒選＝預設公司（v1.25.0）
+async function regOrgs(){
+  const s=$('#rgOrg'), none='<option value="">不選擇（系統預設：人人股份有限公司）</option>', keep=s.value; if(!s.options.length) s.innerHTML=none;
+  try{ s.innerHTML=none+(await api('public/orgs',{noExpire:1})).orgs.map(o=>`<option value="${esc(o.id)}">${esc(o.name)}</option>`).join(''); s.value=keep; }catch(e){}
+}
 function showRegister(){ show('#registerView'); $('#rgDone').classList.add('hidden'); $('#rgFields').classList.remove('hidden'); $('#rgErr').textContent='';
   const j=regJoin(), b=$('#rgJoin'); b.classList.toggle('hidden',!j); if(j){ b.textContent=`申請帳號後會一併加入企業「${j.name||j.c}」。`; if(j.name&&!$('#rgCompany').value) $('#rgCompany').value=j.name; }
+  $('#rgOrgF').classList.toggle('hidden',!!j); if(!j) regOrgs();
   $('#rgUser').focus(); }
 $('#toRegister').onclick=e=>{ e.preventDefault(); showRegister(); };
 $('#toLogin').onclick=e=>{ e.preventDefault(); showLogin(); };
@@ -220,7 +226,7 @@ $('#registerForm').addEventListener('submit',async e=>{
   try{
     const jn=regJoin();
     const rr=await api('register',{method:'POST',noExpire:1,body:{username:$('#rgUser').value.trim(),password:$('#rgPass').value,display:$('#rgName').value,email:$('#rgEmail').value.trim(),
-      company:$('#rgCompany').value,dept:$('#rgDept').value,phone:$('#rgPhone').value,reason:$('#rgReason').value,...(jn?{join:{code:jn.c,key:jn.k}}:{})}});
+      company:$('#rgCompany').value,dept:$('#rgDept').value,phone:$('#rgPhone').value,reason:$('#rgReason').value,want_org:jn?'':$('#rgOrg').value,...(jn?{join:{code:jn.c,key:jn.k}}:{})}});
     if(jn&&rr.org&&rr.org.code){ try{ localStorage.removeItem('crm_join'); }catch(x){} }
     const user=$('#rgUser').value.trim();
     $('#registerForm').reset(); $('#rgFields').classList.add('hidden');
@@ -285,9 +291,9 @@ $('#applyForm').addEventListener('submit',e=>{
 async function enterApp(){
   show('#appView');
   $('#whoName').textContent=`${me.display||myEmail}（${scope&&scope.org?(scope.admin?'公司名片管理員':scope.edit?'維護人員':'查看'):ROLE_NAMES[me.role]}）`;
-  $('#whoName').title=scope&&scope.org?`所屬企業：${scope.name}`:'尚未加入企業';
+  $('#whoName').title=scope&&scope.name?`所屬企業：${scope.name}`:'尚未加入企業';
   $('#noOrgNote').classList.toggle('hidden',!!(scope&&scope.org));
-  $('#noOrgNote').innerHTML=scope&&scope.reason==='inactive'?'您在公司的人員狀態已停用（例如已離職），看不到客戶名片。':'您還沒有加入企業，看不到客戶名片。客戶名片屬於公司，請先做好自己的名片，再到<a href="#myedit" data-goapply>「我的名片 → 編輯名片」</a>選擇公司送請確認；或向公司名片管理員索取加入的 QR code。';
+  $('#noOrgNote').innerHTML=scope&&scope.reason==='inactive'?'您在公司的人員狀態已停用（例如已離職），看不到客戶名片。':(scope&&scope.reason==='default'?`您目前屬於預設公司「${esc(scope.name)}」，`:'您還沒有加入企業，')+'看不到客戶名片。客戶名片屬於公司，請先做好自己的名片，再到<a href="#myedit" data-goapply>「我的名片 → 編輯名片」</a>選擇公司送請確認；或向公司名片管理員索取加入的 QR code。';
   ['#navAdd','#navScan','#navReview','#navHistory','#navCstatus','#btnBulkTag'].forEach(s=>$(s).classList.toggle('hidden',!canEdit()));
   const ga=$('#noOrgNote [data-goapply]'); if(ga) ga.onclick=e=>{ e.preventDefault(); switchTab('myedit'); };
   initTagFilter();
@@ -666,26 +672,65 @@ function cleanFor(k,t){
 function fillGuess(f){ Object.entries(f).forEach(([k,v])=>{ const el=addForm.elements[k]; if(el&&!el.value) el.value=v; }); checkDup(); }
 
 /* ============ 帳號管理 ============ */
-let usersCache=[], pwRequests=[];   // pwRequests：待處理的忘記密碼申請（v1.24.0）
+let usersCache=[], userSel=new Set(), defOrg='', pwRequests=[];   // pwRequests：待處理的忘記密碼申請（v1.24.0）
 async function refreshPending(){
-  try{ const r=await api('users'); usersCache=r.users; pwRequests=r.pw_requests||[]; const n=usersCache.filter(u=>u.status==='pending').length+pwRequests.length;
+  try{ const r=await api('users'); usersCache=r.users; defOrg=r.def_org; pwRequests=r.pw_requests||[]; const n=usersCache.filter(u=>u.status==='pending').length+pwRequests.length;
     const b=$('#pendingBadge'); b.textContent=n; b.classList.toggle('hidden',!n);
   }catch(e){}
 }
-const userLV=ListView($('#userList'),{id:'users',title:'帳號清單',sort:{k:'applied_at',dir:-1},empty:'沒有帳號',cols:[
+const userLV=ListView($('#userList'),{id:'users',title:'帳號清單',sort:{k:'applied_at',dir:-1},empty:'沒有符合的帳號',cols:[
+  {k:'_sel',label:'選取',nosort:1,noexp:1,lock:1,w:52,html:u=>`<input type="checkbox" data-usel="${esc(u.email)}" aria-label="選取 ${esc(u.display||u.email)}" ${userSel.has(u.email)?'checked':''}>`},
   {k:'email',label:'Email'},
   {k:'username',label:'帳號名稱',html:u=>`${u.username?esc(u.username):'<span class="muted">—</span>'}${u.username&&!u.has_password?'<br><span class="muted">未設密碼</span>':''}${u.must_change?'<br><span class="muted">臨時密碼</span>':''}`},
   {k:'display',label:'姓名'},
-  {k:'company',label:'公司／部門',m:1,val:u=>[u.company,u.dept].filter(Boolean).join(' / '),html:u=>`${esc([u.company,u.dept].filter(Boolean).join(' / '))}${u.phone?'<br><span class="muted">'+esc(u.phone)+'</span>':''}${u.reason?'<br><span class="muted">申請原因：'+esc(u.reason)+'</span>':''}`},
+  {k:'org',label:'所屬公司',val:u=>userOrg(u),html:u=>u.org_id?esc(userOrg(u)):`<span class="muted">${u.want_org?'申請加入：'+esc(orgName(u.want_org)):'未加入'}</span>`},
+  {k:'company',label:'申請時填的公司／部門',m:1,hide:1,val:u=>[u.company,u.dept].filter(Boolean).join(' / '),html:u=>`${esc([u.company,u.dept].filter(Boolean).join(' / '))}${u.phone?'<br><span class="muted">'+esc(u.phone)+'</span>':''}${u.reason?'<br><span class="muted">申請原因：'+esc(u.reason)+'</span>':''}`},
   {k:'role',label:'角色',val:u=>ROLE_NAMES[u.role]||u.role},
   {k:'status',label:'狀態',val:u=>STATUS_NAMES[u.status]||u.status,html:u=>`<span class="st-${esc(u.status)}">${esc(STATUS_NAMES[u.status]||u.status)}</span>`},
   {k:'applied_at',label:'申請時間',m:1,nw:1,val:u=>fmtTime(u.applied_at),sort:u=>u.applied_at||''},
-  {k:'last_seen',label:'最後使用',m:1,nw:1,val:u=>fmtTime(u.last_seen),sort:u=>u.last_seen||''}],
+  {k:'last_seen',label:'最後使用',hide:1,m:1,nw:1,val:u=>fmtTime(u.last_seen),sort:u=>u.last_seen||''}],
   actions:u=>`${u.status==='pending'?`<button class="btn sm pri" data-approve="${esc(u.email)}">核准</button> <button class="btn sm danger" data-reject="${esc(u.email)}">拒絕</button> `:''}<button class="btn sm" data-ue="${esc(u.email)}">編輯</button>${u.username?` <button class="btn sm" data-rp="${esc(u.email)}">重設密碼</button>`:''}${u.email!==myEmail?` <button class="btn sm danger" data-ud="${esc(u.email)}">刪除</button>`:''}`});
 async function renderUsers(){
   try{ await refreshPending(); }catch(e){}
-  userLV.set(usersCache); pwRender();
+  usersShow(); pwRender();
 }
+/* 批次更改公司（v1.25.0）：勾選多人 → 更改公司 */
+const userOrg=u=>u.org_id?orgName(u.org_id):'';
+let userShown=[];
+async function usersShow(reset){
+  if(!orgOv) await orgInit();
+  const f=$('#uOrgF'), keep=f.value;
+  f.innerHTML='<option value="">全部公司</option>'+Object.entries(orgOv.names).map(([id,n])=>`<option value="${esc(id)}">${esc(n)}（${usersCache.filter(u=>u.org_id===id).length}）</option>`).join('')+'<option value="-">未加入公司</option>';
+  f.value=keep;
+  const q=$('#uFind').value.trim().toLowerCase();
+  userShown=usersCache.filter(u=>(!f.value||(f.value==='-'?!u.org_id:u.org_id===f.value))&&(!q||[u.display,u.username,u.email,u.company,userOrg(u)].join(' ').toLowerCase().includes(q)));
+  // 只保留畫面上看得到的勾選，避免改到篩選後看不到的人
+  const vis=new Set(userShown.map(u=>u.email)); userSel=new Set([...userSel].filter(e=>vis.has(e)));
+  userLV.set(userShown,reset); userSelUi();
+}
+function userSelUi(){ const b=$('#uMove'); b.disabled=!userSel.size; b.textContent=userSel.size?`更改公司（${userSel.size} 人）`:'更改公司'; }
+$('#uFind').addEventListener('input',()=>usersShow(true)); $('#uOrgF').onchange=()=>usersShow(true);
+$('#uAll').onclick=()=>{ userSel=new Set(userShown.map(u=>u.email)); usersShow(); };
+$('#uNone').onclick=()=>{ userSel.clear(); usersShow(); };
+$('#userList').addEventListener('change',e=>{ const c=e.target.closest('[data-usel]'); if(!c) return; if(c.checked) userSel.add(c.dataset.usel); else userSel.delete(c.dataset.usel); userSelUi(); });
+const orgOptions=sel=>Object.entries(orgOv.names).map(([id,n])=>`<option value="${esc(id)}" ${id===sel?'selected':''}>${esc(n)}${id===defOrg?'（預設公司）':''}</option>`).join('');
+$('#uMove').onclick=()=>{
+  const list=usersCache.filter(u=>userSel.has(u.email));
+  const m=openModal(`<h2>更改公司（${list.length} 人）</h2><div class="body">
+    <div class="field"><label for="umOrg">改到哪一家公司</label><select id="umOrg"><option value="">請選擇公司</option>${orgOptions('')}</select></div>
+    <p class="muted">${list.slice(0,20).map(u=>esc(u.display||u.email)+(u.org_id?`（${esc(userOrg(u))}）`:'')).join('、')}${list.length>20?`⋯等 ${list.length} 人`:''}</p>
+    <div class="notice">更改後會看不到原公司的客戶名片，改成看得到新公司的。在原公司的管理員身分、部門與名片認證標章不會帶過去，人員狀態會變成新公司的預設狀態（例如在職）。</div>
+    <div class="err" id="umErr"></div></div><div class="foot"><button class="btn" data-n>取消</button><button class="btn pri" data-y>確定更改</button></div>`,1);
+  m.querySelector('[data-n]').onclick=()=>m.remove();
+  m.querySelector('[data-y]').onclick=()=>busy(m.querySelector('[data-y]'),async()=>{
+    const id=m.querySelector('#umOrg').value; if(!id){ m.querySelector('#umErr').textContent='請選擇公司'; return; }
+    let r; try{ r=await api('users/move-org',{method:'POST',body:{emails:list.map(u=>u.email),org_id:id}}); }catch(e){ m.querySelector('#umErr').textContent=e.message; return; }
+    m.remove(); userSel.clear();
+    if(list.some(u=>u.email===myEmail)&&r.moved){ location.reload(); return; }
+    orgMembers=null; orgPeople=null; await orgRefreshOv(); await renderUsers();
+    toast(`已將 ${r.moved} 人改到「${r.name}」${r.skipped?`，${r.skipped} 人原本就在這家公司`:''}`);
+  });
+};
 function resetPassword(em){
   const u=usersCache.find(x=>x.email===em);
   confirmBox(`確定重設「${u?.display||em}」（帳號 ${u?.username||''}）的密碼？\n系統會產生一組臨時密碼，對方原本的密碼和所有登入都會失效。`,()=>busy(null,async()=>{
@@ -707,7 +752,7 @@ function userDialog(email,mode){
     <div class="field"><label>姓名</label><input type="text" id="uDisp" value="${esc(u.display)}" maxlength="50"></div>
     ${mode==='edit'?`<div class="field"><label>帳號名稱（登入用）</label><input type="text" id="uUser" value="${esc(u.username||'')}" maxlength="30" autocapitalize="off" spellcheck="false" placeholder="3～30 個英文字母、數字或 . _ -"></div>`:''}
     ${mode!=='reject'?`<div class="field"><label>角色 <span class="muted">（編輯者＝所屬企業的客戶名片維護人員，之後可由公司名片管理員在「企業資料」調整）</span></label><select id="uRole">${Object.entries(ROLE_NAMES).map(([k,v])=>`<option value="${k}" ${(mode==='approve'?'viewer':u.role)===k?'selected':''}>${v}</option>`).join('')}</select></div>`:''}
-    ${mode==='approve'&&scope&&scope.org?`<div class="field"><label>所屬公司</label><select id="uJoin"><option value="1">直接加入「${esc(scope.name)}」（確定是本公司的人）</option><option value="">先不加入，由本人做好名片後選公司送請確認</option></select></div>`:''}
+    ${mode==='approve'?(u.org_id?`<p>所屬公司：${esc(userOrg(u))}（已用 QR code 加入）</p>`:`<div class="field"><label for="uJoin">所屬公司 <span class="muted">（${u.want_org&&orgName(u.want_org)?`申請人選擇「${esc(orgName(u.want_org))}」，請先確認身分`:'申請人沒有選公司'}）</span></label><select id="uJoin">${orgOptions(u.want_org&&orgName(u.want_org)?u.want_org:defOrg)}</select></div>`):''}
     ${mode==='edit'?`<div class="field"><label>狀態</label><select id="uStatus">${Object.entries(STATUS_NAMES).map(([k,v])=>`<option value="${k}" ${u.status===k?'selected':''}>${v}</option>`).join('')}</select></div>`:''}
     ${mode==='reject'?'<div class="field"><label>拒絕原因（會顯示給申請人）</label><input type="text" id="uNote" maxlength="300"></div>':''}
     <div class="err" id="uErr"></div></div>
@@ -715,7 +760,7 @@ function userDialog(email,mode){
   m.querySelector('[data-n]').onclick=()=>m.remove();
   m.querySelector('[data-y]').onclick=()=>busy(m.querySelector('[data-y]'),async()=>{
     const body={display:m.querySelector('#uDisp').value};
-    if(mode==='approve'){ body.status='approved'; body.role=m.querySelector('#uRole').value; if(m.querySelector('#uJoin')) body.join_org=!!m.querySelector('#uJoin').value; }
+    if(mode==='approve'){ body.status='approved'; body.role=m.querySelector('#uRole').value; if(m.querySelector('#uJoin')) body.org_id=m.querySelector('#uJoin').value; }
     if(mode==='reject'){ body.status='rejected'; body.review_note=m.querySelector('#uNote').value; }
     if(mode==='edit'){ body.role=m.querySelector('#uRole').value; body.status=m.querySelector('#uStatus').value; body.username=m.querySelector('#uUser').value.trim(); }
     try{ await api('users/'+encodeURIComponent(email),{method:'PUT',body}); }
@@ -730,13 +775,14 @@ $('#btnAddUser').onclick=()=>{
     <div class="field"><label>Email</label><input type="email" id="nuEmail"></div>
     <div class="field"><label>帳號名稱（登入用）</label><input type="text" id="nuUser" maxlength="30" autocapitalize="off" spellcheck="false" placeholder="3～30 個英文字母、數字或 . _ -"></div>
     <div class="field"><label>姓名</label><input type="text" id="nuDisp" maxlength="50"></div>
-    <div class="field"><label>角色 <span class="muted">（新帳號會加入您所屬的企業；編輯者＝客戶名片維護人員）</span></label><select id="nuRole">${Object.entries(ROLE_NAMES).map(([k,v])=>`<option value="${k}" ${k==='editor'?'selected':''}>${v}</option>`).join('')}</select></div>
+    <div class="field"><label>角色 <span class="muted">（編輯者＝所屬公司的客戶名片維護人員）</span></label><select id="nuRole">${Object.entries(ROLE_NAMES).map(([k,v])=>`<option value="${k}" ${k==='editor'?'selected':''}>${v}</option>`).join('')}</select></div>
+    <div class="field"><label for="nuOrg">所屬公司</label><select id="nuOrg">${orgOptions(scope&&scope.org||defOrg)}</select></div>
     <div class="err" id="nuErr"></div></div>
     <div class="foot"><button class="btn" data-n>取消</button><button class="btn pri" data-y>加入</button></div>`,1);
   m.querySelector('[data-n]').onclick=()=>m.remove();
   m.querySelector('[data-y]').onclick=()=>busy(m.querySelector('[data-y]'),async()=>{
     let r;
-    try{ r=await api('users',{method:'POST',body:{email:m.querySelector('#nuEmail').value,username:m.querySelector('#nuUser').value.trim(),display:m.querySelector('#nuDisp').value,role:m.querySelector('#nuRole').value}}); }
+    try{ r=await api('users',{method:'POST',body:{email:m.querySelector('#nuEmail').value,username:m.querySelector('#nuUser').value.trim(),display:m.querySelector('#nuDisp').value,role:m.querySelector('#nuRole').value,org_id:m.querySelector('#nuOrg').value}}); }
     catch(e){ m.querySelector('#nuErr').textContent=e.message; return; }
     m.remove(); await renderUsers(); if(r.temp) showTempPassword(r.username,r.temp); else toast('已加入');
   });

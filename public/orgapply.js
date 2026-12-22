@@ -10,6 +10,7 @@ function oaMineHtml(){
   const a=mcApply; let st='';
   if(a&&a.hold) st+=`<div class="notice warn"><b>名片確認中：暫停瀏覽</b><br>「${esc(a.rejected.org)}」沒有通過你的公司申請${a.rejected.reply?`：${esc(a.rejected.reply)}`:''}。別人打開你的網頁名片只會看到「名片確認中」。修正名片後可以重新申請，公司確認通過才會恢復。</div>`;
   if(a&&a.state==='pending') st+=`<div class="notice"><b>名片確認中</b>：已於 ${esc(fmtTime(a.req_at))} 向「${esc(a.org.name)}」送出申請，等該公司的名片管理員確認你的身分。</div>`;
+  if(mcOrg&&mcOrg.org&&mcOrg.org.def&&!st) st=`<p class="muted">你目前屬於預設公司「${esc(mcOrg.org.name)}」。</p>`;
   return `<h3 class="h">公司申請確認</h3>${st}
     ${a&&a.state==='pending'?'<div class="toolbar mc-actions"><button type="button" class="btn" id="oaCancel">取消申請</button></div>'
       :`<p class="muted">名片做好並儲存後，選擇你的公司送出申請。公司名片管理員確認你的身分後，你就會加入公司；確認前看不到公司的客戶名片。也可以掃描公司提供的企業 QR code 直接加入。</p>
