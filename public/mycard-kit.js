@@ -53,6 +53,8 @@
     const badge=B?`<details class="wc-badge"><summary>${B.logo?`<img src="${esc((opt.origin||'')+B.logo)}" alt="">`:''}<span><b>✔ ${esc(B.org)} 認證名片</b>${B.en?`<small>${esc(B.en)}</small>`:''}</span></summary>
       <p>這張名片的內容已經由「${esc(B.org)}」審查確認${B.at?`（${esc(new Date(B.at).toLocaleDateString('zh-TW'))}）`:''}，是該公司的正式人員名片。名片內容被修改、或人員離職時，標章會自動消失。</p>
       <p>防詐騙提醒：請確認瀏覽器網址是 <b>${esc(host)}/share/${esc(c.slug)}</b>。標章只會出現在這個網站上，截圖或其他網址上的標章都不算數。</p></details>`:'';
+    // 公司申請確認（v1.24.0）：公司還沒確認這個人的身分
+    const wait=c.confirming?`<div class="wc-wait"><b>⏳ 名片確認中</b><br>「${esc(c.confirming.org)}」還沒有確認這張名片的公司身分。</div>`:'';
     return `<div class="wc" style="--wc:${th}">
       <div class="wc-top"></div>
       <div class="wc-head">
@@ -62,7 +64,7 @@
         ${d.title||d.dept?`<div class="wc-title">${esc([d.dept,d.title].filter(Boolean).join('　'))}</div>`:''}
         ${d.company||d.abbr?`<div class="wc-co">${esc(d.company||'')}${d.company&&d.abbr?'<br>':''}${d.abbr?`<span>${esc(d.abbr)}</span>`:''}</div>`:''}
       </div>
-      ${badge}
+      ${badge}${wait}
       ${act?`<div class="wc-acts">${act}</div>`:''}
       <div class="wc-sec">
         ${row('手機',d.mobile,L.mobile)}${row('電話',d.tel,L.tel)}${row('傳真',d.fax)}${row('Email',d.email,L.email)}${row('LINE',d.line,L.line)}
@@ -112,7 +114,8 @@
     const body=[];
     // 公司認證標章（LINE 名片只能用文字；點「查看網頁名片」可看到完整標章與說明）
     if(c.badge) body.push({type:'box',layout:'baseline',spacing:'sm',margin:'none',contents:[T('✔ '+c.badge.org+' 認證名片',{size:'xs',color:'#1a7a55',weight:'bold'})]});
-    if(d.company) body.push(T(d.company,{size:'xs',color:'#8a8f98',margin:c.badge?'sm':'none'}));
+    if(c.confirming) body.push(T('⏳ 名片確認中',{size:'xs',color:'#a55a00',weight:'bold'}));
+    if(d.company) body.push(T(d.company,{size:'xs',color:'#8a8f98',margin:c.badge||c.confirming?'sm':'none'}));
     body.push(T(d.name||d.ename||'（未填姓名）',{size:'xl',weight:'bold',color:'#111111',margin:d.company?'sm':'none'}));
     if(d.name&&d.ename) body.push(T(d.ename,{size:'sm',color:'#666666'}));
     if(d.title||d.dept) body.push(T([d.dept,d.title].filter(Boolean).join('　'),{size:'sm',color:th,weight:'bold',margin:'sm'}));

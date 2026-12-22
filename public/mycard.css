@@ -123,3 +123,6 @@ input.mc-new,textarea.mc-new{background:#f0f7ff;border-color:#9cc0f5}
 .wc-badge p{margin:0;padding:0 12px 10px;line-height:1.6;color:#2f4f43}
 .wc-off{text-align:center;padding:60px 20px;font-family:-apple-system,"Noto Sans TC",sans-serif;color:#7a1f1f}
 .wc-off-i{font-size:48px}.wc-off h1{margin:8px 0;font-size:24px}.wc-off p{color:#555;line-height:1.7;max-width:420px;margin:0 auto}
+
+.wc-wait{margin:0 16px 14px;padding:10px 12px;border:1.5px solid #e0a03a;border-radius:12px;background:#fff8e6;color:#7a5a12;font-size:13px;line-height:1.6}
+.wc-off.wait{color:#7a5a12}
