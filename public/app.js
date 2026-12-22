@@ -96,7 +96,7 @@ const ACTION_NAMES = {card_create:'新增名片',card_update:'修改名片',card
   org_member_add:'加入企業人員',org_member_update:'修改企業人員',org_member_remove:'移除企業人員',org_member_restore:'還原企業人員',org_share:'名片分享設定',
   org_review_request:'名片送公司審查',org_review_approve:'核准名片（公司認證）',org_review_reject:'退回名片',org_review_revoke:'撤銷公司認證',
   card_owner:'指定負責人',card_transfer:'轉出名片到別家企業',org_editors:'設定客戶名片維護人員',org_seed_scope:'客戶資料歸 fmh（v1.22.0）',
-  password_forgot:'申請忘記密碼',password_forgot_dismiss:'忘記密碼申請不處理',org_apply:'送出公司申請',org_apply_cancel:'取消公司申請',
+  oauth_link:'綁定 Google／LINE 登入',oauth_unlink:'解除 Google／LINE 綁定',password_forgot:'申請忘記密碼',password_forgot_dismiss:'忘記密碼申請不處理',org_apply:'送出公司申請',org_apply_cancel:'取消公司申請',
   org_move:'批次更改公司',org_apply_approve:'確認公司申請',org_apply_reject:'否決公司申請（名片暫停瀏覽）',org_apply_release:'解除名片暫停瀏覽'};
 
 /* ---------- 工具 ---------- */
@@ -105,7 +105,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove('show'),2400)}
 function today(){const d=new Date();return d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')}
 const fmtTime=t=>t?new Date(t).toLocaleString('zh-TW',{hour12:false}):'—';
-function show(id){['#bootView','#loginView','#registerView','#forgotView','#applyView','#appView'].forEach(x=>$(x).classList.toggle('hidden',x!==id))}
+function show(id){['#bootView','#loginView','#oauthView','#registerView','#forgotView','#applyView','#appView'].forEach(x=>$(x).classList.toggle('hidden',x!==id))}
 
 // 本機測試：<img> 帶不了標頭，同步寫一份 cookie
 try{const dev=localStorage.getItem('crm_dev_email'); if(dev) document.cookie='crm_dev_email='+encodeURIComponent(dev)+'; path=/; SameSite=Strict';}catch(e){}
@@ -158,13 +158,17 @@ const canEditCard=c=>!!c&&(canEdit()||(!!scope&&!!scope.org&&c.owner===myEmail))
 /* ---------- 啟動 ---------- */
 async function boot(){
   show('#bootView');
+  const oa=oaTake();   // 從 Google／LINE 登入回來的結果
+  if(oa==='new'){ await showOauthNew(); return; }
   let r;
   try{ r=await api('me'); }
-  catch(e){ if(e.status===401){ if(location.hash==='#register') showRegister(); else showLogin(); return; } $('#bootMsg').textContent=e.message; return; }
+  catch(e){ if(e.status===401){ if(location.hash==='#register') showRegister(); else showLogin(OA_MSG[oa]); return; } $('#bootMsg').textContent=e.message; return; }
   myEmail=r.email; me=r.user; via=r.via||''; scope=r.scope||null;
   if(!me||me.status!=='approved'){ showApply(); return; }
   await enterApp();
-  if(me.must_change) myAccount(true);
+  // 用 Google／LINE 登入的人不一定知道管理員給的臨時密碼，不強制先改
+  if(me.must_change&&!r.login) myAccount(true);
+  if(oa==='linked'){ toast('綁定完成，下次可以直接用這個帳號登入'); myAccount(); } else if(OA_MSG[oa]) alertBox(OA_MSG[oa]);
 }
 let expiredShown=false;
 function sessionExpired(){
@@ -183,7 +187,7 @@ async function logout(){
 
 /* ---------- 帳號密碼登入／申請帳號 ---------- */
 function showLogin(msg){
-  show('#loginView'); lgEye(false); $('#lgErr').textContent=msg||''; setTimeout(()=>$('#lgUser').focus(),30);
+  show('#loginView'); lgEye(false); $('#lgErr').textContent=msg||''; oaLoginButtons(); setTimeout(()=>$('#lgUser').focus(),30);
 }
 // 顯示密碼（送出時一律改回隱藏）
 function lgEye(on){ $('#lgPass').type=on?'text':'password'; const b=$('#lgEye'); b.textContent=on?'隱藏密碼':'顯示密碼'; b.setAttribute('aria-pressed',String(on)); }
@@ -213,10 +217,15 @@ async function regOrgs(){
   const s=$('#rgOrg'), none='<option value="">不選擇（系統預設：人人股份有限公司）</option>', keep=s.value; if(!s.options.length) s.innerHTML=none;
   try{ s.innerHTML=none+(await api('public/orgs',{noExpire:1})).orgs.map(o=>`<option value="${esc(o.id)}">${esc(o.name)}</option>`).join(''); s.value=keep; }catch(e){}
 }
-function showRegister(){ show('#registerView'); $('#rgDone').classList.add('hidden'); $('#rgFields').classList.remove('hidden'); $('#rgErr').textContent='';
+let regOauth=null;   // 用 Google／LINE 驗證後來申請（不用帳號名稱和密碼）
+function showRegister(t){ regOauth=t||null; show('#registerView');
+  $('#rgSub').textContent=t?`填寫以下資料送出，管理員核准後即可用 ${t.provider_name} 登入。`:'填寫以下資料送出，管理員核准後即可用這組帳號密碼登入。';
+  $('#rgPwF').classList.toggle('hidden',!!t); ['#rgUser','#rgPass','#rgPass2'].forEach(s=>{ $(s).disabled=!!t; });
+  const em=$('#rgEmail'); em.readOnly=!!(t&&t.email); if(t){ em.value=t.email||''; $('#rgName').value=t.name||''; }
+  $('#rgDone').classList.add('hidden'); $('#rgFields').classList.remove('hidden'); $('#rgErr').textContent='';
   const j=regJoin(), b=$('#rgJoin'); b.classList.toggle('hidden',!j); if(j){ b.textContent=`申請帳號後會一併加入企業「${j.name||j.c}」。`; if(j.name&&!$('#rgCompany').value) $('#rgCompany').value=j.name; }
   $('#rgOrgF').classList.toggle('hidden',!!j); if(!j) regOrgs();
-  $('#rgUser').focus(); }
+  $(t?'#rgName':'#rgUser').focus(); }
 $('#toRegister').onclick=e=>{ e.preventDefault(); showRegister(); };
 $('#toLogin').onclick=e=>{ e.preventDefault(); showLogin(); };
 $('#registerForm').addEventListener('submit',async e=>{
@@ -225,15 +234,15 @@ $('#registerForm').addEventListener('submit',async e=>{
   b.disabled=true;
   try{
     const jn=regJoin();
-    const rr=await api('register',{method:'POST',noExpire:1,body:{username:$('#rgUser').value.trim(),password:$('#rgPass').value,display:$('#rgName').value,email:$('#rgEmail').value.trim(),
+    const rr=await api('register',{method:'POST',noExpire:1,body:{...(regOauth?{oauth:true}:{username:$('#rgUser').value.trim(),password:$('#rgPass').value}),display:$('#rgName').value,email:$('#rgEmail').value.trim(),
       company:$('#rgCompany').value,dept:$('#rgDept').value,phone:$('#rgPhone').value,reason:$('#rgReason').value,want_org:jn?'':$('#rgOrg').value,...(jn?{join:{code:jn.c,key:jn.k}}:{})}});
     if(jn&&rr.org&&rr.org.code){ try{ localStorage.removeItem('crm_join'); }catch(x){} }
     const user=$('#rgUser').value.trim();
     $('#registerForm').reset(); $('#rgFields').classList.add('hidden');
     const d=$('#rgDone'); d.classList.remove('hidden');
-    d.innerHTML=`申請已送出！帳號名稱：<b>${esc(user)}</b><br>${jn&&rr.org&&rr.org.code?`已一併加入企業「${esc(jn.name||jn.c)}」。<br>`:''}管理員核准後，就能用這組帳號密碼登入。<br><br><a href="#" id="rgBack">返回登入畫面</a>`;
+    d.innerHTML=`申請已送出！${regOauth?'':`帳號名稱：<b>${esc(user)}</b>`}<br>${jn&&rr.org&&rr.org.code?`已一併加入企業「${esc(jn.name||jn.c)}」。<br>`:''}管理員核准後，就能用${regOauth?` ${esc(regOauth.provider_name)} `:'這組帳號密碼'}登入。<br><br><a href="#" id="rgBack">返回登入畫面</a>`;
     $('#rgBack').onclick=ev=>{ ev.preventDefault(); showLogin(); $('#lgUser').value=user; };
-  }catch(err){ $('#rgErr').textContent=err.message; }
+  }catch(err){ if(regOauth&&err.status===410) showLogin(err.message); else $('#rgErr').textContent=err.message; }
   finally{ b.disabled=false; }
 });
 
@@ -242,8 +251,9 @@ function myAccount(force){
   const hasPw=me.has_password, mc=force||me.must_change;
   const m=openModal(`<h2>我的帳號</h2><div class="body">
     ${mc?'<div class="notice">您目前使用的是管理員給的臨時密碼，請先設定您自己的新密碼。</div>':''}
-    ${!hasPw?'<div class="notice">請設定帳號名稱和密碼，之後就能直接用帳號密碼登入。</div>':''}
+    ${!hasPw?`<div class="notice">${(me.logins||[]).length?'想用帳號密碼登入時，可以在這裡設定帳號名稱和密碼。':'請設定帳號名稱和密碼，之後就能直接用帳號密碼登入。'}</div>`:''}
     <div class="field"><label>Email</label><input type="text" value="${esc(myEmail)}" readonly></div>
+    ${mc?'':'<div class="field"><label>Google／LINE 登入</label><div id="maOauth" class="muted">載入中…</div></div>'}
     <div class="field"><label for="maUser">帳號名稱（登入用）</label><input type="text" id="maUser" value="${esc(me.username||'')}" maxlength="30" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="3～30 個英文字母、數字或 . _ -"></div>
     ${hasPw?'<div class="field"><label for="maCur">目前的密碼</label><input type="password" id="maCur" autocomplete="current-password" maxlength="100"></div>':''}
     <div class="field"><label for="maNew">新密碼</label><input type="password" id="maNew" autocomplete="new-password" maxlength="100" placeholder="至少 8 個字，需有英文字母和數字"></div>
@@ -251,6 +261,7 @@ function myAccount(force){
     <div class="err" id="maErr"></div></div>
     <div class="foot">${mc?'<button class="btn" data-out>登出</button>':'<button class="btn" data-n>取消</button>'}<button class="btn pri" data-y>儲存</button></div>`,1);
   if(mc){ m.dataset.locked='1'; m.querySelector('[data-out]').onclick=logout; } else m.querySelector('[data-n]').onclick=()=>m.remove();
+  if(!mc) oaAccount(m.querySelector('#maOauth'));
   const err=m.querySelector('#maErr');
   m.querySelector('[data-y]').onclick=async()=>{
     const b=m.querySelector('[data-y]'); err.textContent='';
@@ -683,6 +694,7 @@ const userLV=ListView($('#userList'),{id:'users',title:'帳號清單',sort:{k:'a
   {k:'email',label:'Email'},
   {k:'username',label:'帳號名稱',html:u=>`${u.username?esc(u.username):'<span class="muted">—</span>'}${u.username&&!u.has_password?'<br><span class="muted">未設密碼</span>':''}${u.must_change?'<br><span class="muted">臨時密碼</span>':''}`},
   {k:'display',label:'姓名'},
+  {k:'logins',label:'Google／LINE 登入',m:1,val:u=>(u.logins||[]).map(p=>OA_NAMES[p]).join('、')},
   {k:'org',label:'所屬公司',val:u=>userOrg(u),html:u=>u.org_id?esc(userOrg(u)):`<span class="muted">${u.want_org?'申請加入：'+esc(orgName(u.want_org)):'未加入'}</span>`},
   {k:'company',label:'申請時填的公司／部門',m:1,hide:1,val:u=>[u.company,u.dept].filter(Boolean).join(' / '),html:u=>`${esc([u.company,u.dept].filter(Boolean).join(' / '))}${u.phone?'<br><span class="muted">'+esc(u.phone)+'</span>':''}${u.reason?'<br><span class="muted">申請原因：'+esc(u.reason)+'</span>':''}`},
   {k:'role',label:'角色',val:u=>ROLE_NAMES[u.role]||u.role},
@@ -754,10 +766,14 @@ function userDialog(email,mode){
     ${mode!=='reject'?`<div class="field"><label>角色 <span class="muted">（編輯者＝所屬企業的客戶名片維護人員，之後可由公司名片管理員在「企業資料」調整）</span></label><select id="uRole">${Object.entries(ROLE_NAMES).map(([k,v])=>`<option value="${k}" ${(mode==='approve'?'viewer':u.role)===k?'selected':''}>${v}</option>`).join('')}</select></div>`:''}
     ${mode==='approve'?(u.org_id?`<p>所屬公司：${esc(userOrg(u))}（已用 QR code 加入）</p>`:`<div class="field"><label for="uJoin">所屬公司 <span class="muted">（${u.want_org&&orgName(u.want_org)?`申請人選擇「${esc(orgName(u.want_org))}」，請先確認身分`:'申請人沒有選公司'}）</span></label><select id="uJoin">${orgOptions(u.want_org&&orgName(u.want_org)?u.want_org:defOrg)}</select></div>`):''}
     ${mode==='edit'?`<div class="field"><label>狀態</label><select id="uStatus">${Object.entries(STATUS_NAMES).map(([k,v])=>`<option value="${k}" ${u.status===k?'selected':''}>${v}</option>`).join('')}</select></div>`:''}
+    ${mode==='edit'&&(u.logins||[]).length?`<div class="field"><label>已綁定的登入方式</label><div>${u.logins.map(p=>`<button type="button" class="btn sm" data-uunlink="${esc(p)}">解除 ${esc(OA_NAMES[p])} 綁定</button>`).join(' ')}</div></div>`:''}
     ${mode==='reject'?'<div class="field"><label>拒絕原因（會顯示給申請人）</label><input type="text" id="uNote" maxlength="300"></div>':''}
     <div class="err" id="uErr"></div></div>
     <div class="foot"><button class="btn" data-n>取消</button><button class="btn ${mode==='reject'?'danger':'pri'}" data-y>${mode==='approve'?'核准':mode==='reject'?'拒絕':'儲存'}</button></div>`,1);
   m.querySelector('[data-n]').onclick=()=>m.remove();
+  m.querySelectorAll('[data-uunlink]').forEach(b=>{ b.onclick=()=>confirmBox(`確定解除「${u.display||u.email}」的 ${OA_NAMES[b.dataset.uunlink]} 綁定？\n對方會被登出，之後不能再用這個 ${OA_NAMES[b.dataset.uunlink]} 帳號登入。${u.has_password?'':'\n這個帳號沒有設定密碼，解除後請幫對方設定帳號名稱並重設密碼。'}`,()=>busy(null,async()=>{
+    await api('users/'+encodeURIComponent(email)+'/unlink',{method:'POST',body:{provider:b.dataset.uunlink}}); m.remove(); await renderUsers(); toast('已解除綁定');
+  }),'解除綁定'); });
   m.querySelector('[data-y]').onclick=()=>busy(m.querySelector('[data-y]'),async()=>{
     const body={display:m.querySelector('#uDisp').value};
     if(mode==='approve'){ body.status='approved'; body.role=m.querySelector('#uRole').value; if(m.querySelector('#uJoin')) body.org_id=m.querySelector('#uJoin').value; }
