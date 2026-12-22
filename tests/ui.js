@@ -20,6 +20,7 @@ const FEATURES = [
   ['org', '企業資料（多語名稱、logo、多語地址、分公司、企業代碼、加入 QR code；系統管理員：企業清單、新增企業）', ['#orgMain .org-prof', '#orgEdit', '#orgLogo', '#orgQrBox svg', '#orgQrBox [data-qrnew]', '#orgNew', '#orgListBox [data-lv-view]', '#orgEdPanel #orgEdSet']],
   ['orgcards', '公司名片夾（同事名片、群組／個人分享設定）', ['#ocFind', '#ocMyShare', '#ocList [data-lv-view]', '#ocList [data-lv-exp]']],
   ['orgppl', '組織與人員（分公司、部門、人員資料、狀態、移除／還原、加入人員、QR code）', ['#ouNewBranch', '#ouNewDept', '#ouDel', '#opFind', '#opDel', '#opQr', '#opAdd', '#opList [data-lv-view]', '#opList [data-opedit]']],
+  ['orgapply', '公司申請確認（確認身分／否決、暫停瀏覽、解除暫停）', ['#oaState', '#oaList [data-lv-view]']],
   ['orgrev', '名片審查（核准／退回／撤銷標章）', ['#orvState', '#orvList [data-lv-view]']],
   ['orgstat', '人員狀態管理（CRUD、刪除標記、還原、名片停用）', ['#osNew', '#osDel', '#osList tbody tr', '#osList [data-osedit]']],
   ['orggrp', '分享群組（CRUD、刪除標記）', ['#ogNew', '#ogDel', '#ogList [data-lv-view]']],
@@ -244,6 +245,60 @@ for (const [label, opt] of [['電腦 1024', { viewport: { width: 1024, height: 7
     await p.evaluate(async ({ o, st }) => { await orgLoad(true);
       await api('org/' + o.id, { method: 'PUT', body: { ...o, _v: orgData.org._v } });
       for (const u of orgData.units.filter(x => x.name === 'UI分公司' + st)) await api(`org/${o.id}/units/${u.id}`, { method: 'DELETE' }); await orgLoad(true); }, { o: orig, st: stamp });
+  }
+  // v1.24.0 公司申請確認：選公司送出 → 名片確認中 → 否決（暫停瀏覽）→ 重新申請 → 確認；登入頁顯示密碼、忘記密碼（電腦與手機都測）
+  {
+    const who = 'uiap' + Date.now().toString(36), mail = who + '@test.tw';
+    const as = async e => { await p.evaluate(x => x ? localStorage.setItem('crm_dev_email', x) : localStorage.removeItem('crm_dev_email'), e); };
+    const go = async t => { await p.goto(BASE + '/#' + t); await p.reload(); await p.waitForTimeout(1200); };
+    await p.evaluate(async ({ mail, who }) => { await api('users', { method: 'POST', body: { email: mail, display: 'UI 申請人', role: 'viewer' } });
+      await api('users/' + encodeURIComponent(mail), { method: 'PUT', body: { username: who } });
+      await api(`org/${scope.org}/members/${encodeURIComponent(mail)}`, { method: 'DELETE' }); }, { mail, who });
+    await as(mail); await go('myedit');
+    await p.fill('#meGrid input[name=name]', 'UI 申請人'); await p.click('#meSave'); await p.waitForTimeout(800);
+    const slug = await p.evaluate(async () => { await mcSave({ published: true }); return mc.slug; });
+    ok(await p.isVisible('#oaOrg') && await p.isVisible('#oaSend'), `${label}｜編輯名片：沒有企業的人可以選公司送請確認`);
+    await p.selectOption('#oaOrg', { label: '新興科技未來股份有限公司' }); await p.fill('#oaNote', 'UI 測試'); await p.click('#oaSend'); await p.waitForTimeout(800);
+    ok((await p.textContent('#meOrg')).includes('名片確認中') && await p.isVisible('#oaCancel'), `${label}｜公司申請：送出後顯示「名片確認中」`);
+    const sp = await ctx.newPage(); sp.on('pageerror', e => errs.push(`${label} share: ${e.message}`));
+    await sp.goto(BASE + '/share/' + slug); await sp.waitForTimeout(1000);
+    ok(await sp.isVisible('.wc-wait') && (await sp.textContent('.wc')).includes('UI 申請人'), `${label}｜公開網頁名片：待確認時可瀏覽並標示「名片確認中」`);
+    await as('admin@example.com'); await go('orgapply');
+    ok(await p.evaluate(() => !document.querySelector('#orgApplyBadge').classList.contains('hidden')), `${label}｜公司申請確認：左側選單顯示待確認筆數`);
+    await p.click(`#oaList [data-oa="${mail}"]`); await p.waitForTimeout(500);
+    ok(await p.isVisible('.modal .org-wcbox .wc') && await p.isVisible('.modal #oaSt'), `${label}｜公司申請確認：看得到名片、可選人員狀態`);
+    await p.click('.modal [data-no]'); await p.waitForTimeout(500);
+    ok((await p.textContent('.modal #oaErr')).includes('原因'), `${label}｜否決：沒寫原因會提醒`);
+    await p.fill('.modal #oaReply', 'UI 查無此人'); await p.click('.modal [data-no]'); await p.waitForTimeout(800);
+    await sp.reload(); await sp.waitForTimeout(1000);
+    ok((await sp.textContent('.wc-off')).includes('名片確認中') && !(await sp.textContent('body')).includes('UI 申請人'), `${label}｜否決：公開網頁名片暫停瀏覽，顯示「名片確認中」`);
+    await as(mail); await go('myedit');
+    ok((await p.textContent('#meOrg')).includes('UI 查無此人'), `${label}｜否決：本人看得到原因`);
+    await p.waitForFunction(() => document.querySelector('#oaOrg').options.length > 1);
+    await p.selectOption('#oaOrg', { label: '新興科技未來股份有限公司' }); await p.click('#oaSend'); await p.waitForTimeout(800);
+    await as('admin@example.com'); await go('orgapply');
+    await p.click(`#oaList [data-oa="${mail}"]`); await p.waitForTimeout(500);
+    await p.click('.modal [data-ok]'); await p.waitForTimeout(1000);
+    await sp.reload(); await sp.waitForTimeout(1000);
+    ok(await sp.isVisible('.wc-badge') && !(await sp.isVisible('.wc-wait')), `${label}｜確認：公開網頁名片恢復並顯示公司認證標章`);
+    await sp.close();
+    // 登入頁
+    await as(''); await ctx.clearCookies(); await p.goto(BASE + '/'); await p.reload(); await p.waitForSelector('#loginForm');
+    await p.fill('#lgPass', 'Secret123'); await p.click('#lgEye');
+    ok(await p.getAttribute('#lgPass', 'type') === 'text' && (await p.textContent('#lgEye')) === '隱藏密碼', `${label}｜登入頁：顯示密碼`);
+    await p.click('#lgEye'); ok(await p.getAttribute('#lgPass', 'type') === 'password', `${label}｜登入頁：再按一次隱藏密碼`);
+    await p.fill('#lgUser', who); await p.click('#toForgot');
+    ok(await p.inputValue('#fgUser') === who, `${label}｜忘記密碼：帶入登入頁輸入的帳號`);
+    // 每次用不同的測試 IP，重複執行測試才不會碰到「同一 IP 每小時 5 次」的上限
+    await p.route('**/api/forgot-password', r => r.continue({ headers: { ...r.request().headers(), 'CF-Connecting-IP': `10.78.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` } }));
+    await p.fill('#fgContact', '0912-345-678'); await p.click('#fgSubmit'); await p.waitForTimeout(800);
+    ok((await p.textContent('#fgDone')).includes('申請已送出'), `${label}｜忘記密碼：送出申請`);
+    await as('admin@example.com'); await go('users');
+    ok(await p.isVisible(`#pwList [data-pwreset="${mail}"]`), `${label}｜帳號管理：看得到忘記密碼申請`);
+    await p.click(`#pwList [data-pwreset="${mail}"]`); await p.click('.modal [data-y]'); await p.waitForTimeout(1000);
+    ok((await p.textContent('.modal')).includes('臨時密碼') && !(await p.locator(`#pwList [data-pwreset="${mail}"]`).count()), `${label}｜帳號管理：重設密碼取得臨時密碼，申請結案`);
+    ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}｜帳號管理沒有左右捲動`);
+    await p.evaluate(async m => { document.querySelectorAll('#modalRoot > *').forEach(x => x.remove()); await api('users/' + encodeURIComponent(m), { method: 'DELETE' }); }, mail);
   }
   await ctx.close();
 }

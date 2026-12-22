@@ -9,7 +9,7 @@
    scan.js（qrSvg）、mycard.js（mc、mcOrg、mcLoad、meRender…）、mycard-kit.js。 */
 let orgOv=null, orgCur='', orgData=null, orgMembers=null, orgCards=null, orgPeople=null, orgLoading=null;
 const ORG_LANGS_DEF={'zh-TW':'繁體中文','zh-CN':'简体中文',en:'English',ja:'日本語',ko:'한국어',other:'其他'};
-const ORG_MANAGE_TABS=['orgppl','orgrev','orgstat','orggrp'];
+const ORG_MANAGE_TABS=['orgppl','orgapply','orgrev','orgstat','orggrp'];
 const ORG_RV={'':'未送審',pending:'待審查',approved:'✔ 已認證',changed:'核准後內容已修改',rejected:'已退回'};
 const ORG_SHARE={org:'全公司',groups:'指定群組',people:'指定個人',none:'不分享（只有自己和管理員）'};
 const orgLangs=()=>(orgOv&&orgOv.langs)||ORG_LANGS_DEF;
@@ -45,6 +45,7 @@ function orgNav(){
   ORG_MANAGE_TABS.forEach(t=>$(`#sideNav button[data-tab=${t}]`).classList.toggle('hidden',!man));
   $('#navOrgG').classList.remove('hidden');
   const b=$('#orgRevBadge'); b.textContent=orgOv.pending||''; b.classList.toggle('hidden',!orgOv.pending);
+  const ab=$('#orgApplyBadge'), an=Object.values(orgOv.applies||{}).reduce((x,y)=>x+y,0); ab.textContent=an||''; ab.classList.toggle('hidden',!an);
   if(typeof renderShortcuts==='function') renderShortcuts();
   // 網址直接打開管理分頁、但沒有權限時回到企業資料
   if(ORG_MANAGE_TABS.includes(curTab)&&!man) switchTab('org');
@@ -113,7 +114,9 @@ async function orgRenderMain(){
   if(!orgData&&!orgOv.sys){
     box.innerHTML=`<div class="panel pad"><h3 class="h">尚未加入企業</h3>
       <p>請向公司的名片管理員索取<b>企業 QR code</b>，用手機相機掃描後就會加入公司。加入後可以把「我的名片」送公司審查，取得公司認證的防偽標章。</p>
+      <p>沒有 QR code 時，可以先做好自己的名片，再選擇公司送請確認。<button type="button" class="btn" id="orgGoApply">前往編輯名片</button></p>
       <div class="field"><label for="orgJoinUrl">或貼上加入連結</label><div class="org-row"><input type="url" id="orgJoinUrl" placeholder="https://…/join?c=…&k=…"><button class="btn pri" id="orgJoinGo">加入</button></div></div></div>`;
+    $('#orgGoApply').onclick=()=>switchTab('myedit');
     $('#orgJoinGo').onclick=()=>busy($('#orgJoinGo'),async()=>{ let u; try{ u=new URL($('#orgJoinUrl').value.trim()); }catch(e){ throw new Error('連結格式不正確'); }
       await orgJoin(u.searchParams.get('c'),u.searchParams.get('k')); });
     return;
@@ -366,7 +369,7 @@ $('#ouTree').addEventListener('click',e=>{
   if(b.dataset.oudel) confirmBox(`刪除「${u(b.dataset.oudel).name}」？（只做刪除標記，可以還原；底下的部門會一起隱藏）`,()=>busy(null,async()=>{ orgData.units=(await api(`org/${orgCur}/units/${b.dataset.oudel}`,{method:'DELETE'})).units; ouRender(); }),'刪除');
   if(b.dataset.ourest) busy(b,async()=>{ orgData.units=(await api(`org/${orgCur}/units/${b.dataset.ourest}/restore`,{method:'POST',body:{}})).units; ouRender(); });
 });
-const ORG_VIA={seed:'v1.21.0 現有帳號',qr:'掃描 QR code',added:'管理員加入',register:'申請帳號時加入'};
+const ORG_VIA={seed:'v1.21.0 現有帳號',qr:'掃描 QR code',added:'管理員加入',apply:'公司申請確認',register:'申請帳號時加入'};
 const ORG_ACCT={approved:'',pending:'帳號待核准',rejected:'帳號未通過',disabled:'帳號停用'};
 const opLV=ListView($('#opList'),{id:'org-members',title:'企業人員',sort:{k:'display',dir:1},pageSize:50,mobileView:'cards',empty:'沒有符合的人員。',
   rowClass:r=>r.deleted?'org-del':'',
@@ -594,24 +597,24 @@ TAB_HOOKS.orggrp={ async enter(){ try{ await orgLoad(true); orgBar(); orgMembers
 function meRenderOrg(){
   const box=$('#meOrg'); if(!box) return;
   const s=mcOrg;
-  if(!s||!s.org){
-    box.innerHTML=`<h3 class="h">公司認證</h3>${s&&s.disabled?`<div class="notice warn">你的名片已被公司停用（狀態：${esc(s.status.name)}）。網頁名片與 LINE 名片會顯示「此名片已停用」。</div>`
-      :'<p class="muted">尚未加入企業。掃描公司提供的企業 QR code 加入後，可以把名片送公司審查，通過後網頁名片與 LINE 名片會顯示公司的防偽標章。</p>'}`;
+  // 還沒加入企業，或已被原公司移除：顯示公司申請（v1.24.0）
+  if(!s||!s.org||s.removed){
+    box.innerHTML=(s&&s.disabled?`<div class="notice warn">你的名片已被公司停用（狀態：${esc(s.status.name)}）。網頁名片與 LINE 名片會顯示「此名片已停用」。</div>`:'')+oaMineHtml();
+    oaMineBind();
     return;
   }
   const o=s.org, rv=s.review||'';
   let st='';
   if(s.disabled) st=`<div class="notice warn">「${esc(o.name)}」已停用你的名片（狀態：${esc(s.status.name)}）。網頁名片與 LINE 名片會顯示「此名片已停用」，請洽公司名片管理員。</div>`;
-  else if(s.removed) st='<p class="muted">你已不是這家企業的人員。</p>';
   else if(s.verified) st=`<div class="ok-box">✔ 已通過公司審查（${esc(new Date(s.rv_at).toLocaleDateString('zh-TW'))}），網頁名片與 LINE 名片會顯示「${esc(o.name)} 認證名片」標章。<br><span class="muted">修改名片內容後標章會消失，需要重新送審。</span></div>`;
   else if(rv==='pending') st=`<div class="notice">已於 ${esc(fmtTime(s.rv_req_at))} 送公司審查，等公司名片管理員確認。</div>`;
   else if(rv==='changed') st='<div class="notice">名片內容在核准後修改過，公司認證標章已暫停顯示。確認內容正確後請重新送審。</div>';
   else if(rv==='rejected') st=`<div class="notice warn">公司退回了你的名片${s.rv_note?`：${esc(s.rv_note)}`:''}。修改後可以重新送審。</div>`;
   else st='<p class="muted">名片還沒有送公司審查。送審通過後，網頁名片與 LINE 名片會顯示公司的防偽標章。</p>';
-  const canSend=!s.disabled&&!s.removed&&!s.verified&&rv!=='pending';
+  const canSend=!s.disabled&&!s.verified&&rv!=='pending';
   box.innerHTML=`<h3 class="h">公司認證</h3><div class="org-cur">${o.logo?`<img src="/api/public/org-logo/${esc(o.id)}?v=${esc(o.logo_v)}" alt="">`:'<span class="org-nologo">🏛️</span>'}<b>${esc(o.name)}</b>
       ${s.status&&s.status.name?`<span class="st st-${esc(s.status.color||'gray')}">${esc(s.status.name)}</span>`:''}</div>${st}
-    <div class="toolbar mc-actions">${canSend?'<button type="button" class="btn pri" id="meOrgSend">送公司審查</button>':''}${!s.removed?'<button type="button" class="btn" id="meOrgFill">套用公司資料</button>':''}</div>`;
+    <div class="toolbar mc-actions">${canSend?'<button type="button" class="btn pri" id="meOrgSend">送公司審查</button>':''}<button type="button" class="btn" id="meOrgFill">套用公司資料</button></div>`;
 }
 $('#meOrg').addEventListener('click',e=>{
   if(e.target.id==='meOrgSend') busy(e.target,async()=>{

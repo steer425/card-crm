@@ -1343,6 +1343,96 @@ ok(['user_apply', 'user_approve', 'card_create', 'card_update', 'card_delete', '
   await call(ADMIN, 'org/' + o3, 'DELETE');
 }
 
+// ---- v1.24.0 忘記密碼申請、公司申請確認 ----
+{
+  const IP = `10.77.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`, H = { 'CF-Connecting-IP': IP };
+  const FE = `fg${uniq}@test.tw`, FU = 'fg' + uniq;
+  await call(ADMIN, 'users', 'POST', { email: FE, username: FU, display: '忘記密碼', role: 'viewer' });
+  const pwList = async () => (await call(ADMIN, 'users')).data.pw_requests;
+  ok((await call('', 'forgot-password', 'POST', { username: FU }, H)).status === 400, '忘記密碼：沒留聯絡方式被擋');
+  r = await call('', 'forgot-password', 'POST', { username: FU.toUpperCase(), contact: '0912-000-111', note: '換手機' }, H);
+  const r2 = await call('', 'forgot-password', 'POST', { username: 'nobody' + uniq, contact: 'x' }, H);
+  ok(r.status === 200 && r2.status === 200 && JSON.stringify(r.data) === JSON.stringify(r2.data), '忘記密碼：不用登入就能申請；帳號不存在也回同樣訊息');
+  let q = (await pwList()).filter(x => x.email === FE);
+  ok(q.length === 1 && q[0].contact === '0912-000-111' && q[0].note === '換手機' && !(await pwList()).some(x => x.username === 'nobody' + uniq), '忘記密碼：管理員後台看得到申請');
+  await call('', 'forgot-password', 'POST', { username: FE, contact: 'line:abc' }, H);
+  q = (await pwList()).filter(x => x.email === FE);
+  ok(q.length === 1 && q[0].n === 2 && q[0].contact === 'line:abc', '忘記密碼：重複申請只留一筆（累計次數）；也可以用 Email 申請');
+  ok(!('pw_requests' in ((await call(ED, 'users')).data || {})) && (await call(ED, 'users/' + encodeURIComponent(FE) + '/dismiss-forgot', 'POST', {})).status === 403, '忘記密碼：非系統管理員看不到、不能處理');
+  r = await call(ADMIN, 'users/' + encodeURIComponent(FE) + '/reset-password', 'POST', {});
+  ok(r.data.temp && !(await pwList()).some(x => x.email === FE), '忘記密碼：重設後申請結案');
+  const temp = r.data.temp;
+  await call('', 'forgot-password', 'POST', { username: FU, contact: 'x' }, H);
+  ok((await call('', 'login', 'POST', { username: FU, password: temp })).data?.must_change === true && !(await pwList()).some(x => x.email === FE), '忘記密碼：送出申請不會改動密碼；本人自行登入後申請自動結案');
+  ok((await call('', 'forgot-password', 'POST', { username: FU, contact: 'x' }, H)).status === 200, '忘記密碼：結案後可以再申請');
+  ok((await call('', 'forgot-password', 'POST', { username: FU, contact: 'x' }, H)).status === 429, '忘記密碼：同一 IP 每小時最多 5 次');
+  ok((await call(ADMIN, 'users/' + encodeURIComponent(FE) + '/dismiss-forgot', 'POST', {})).status === 200 && !(await pwList()).some(x => x.email === FE), '忘記密碼：可以選擇不處理');
+
+  // 公司申請確認
+  const mk = async (code, admin) => { const id = (await call(ADMIN, 'org', 'POST', { code: code + uniq, names: [{ lang: 'zh-TW', name: '公司' + code }] })).data.id;
+    await call(admin, 'apply', 'POST', { display: '管理' + code }); await call(ADMIN, 'users/' + encodeURIComponent(admin), 'PUT', { status: 'approved', role: 'viewer', join_org: false });
+    await call(ADMIN, `org/${id}/members`, 'POST', { who: admin, role: 'admin' }); return id; };
+  const AA = `aa${uniq}@test.tw`, BA = `ba${uniq}@test.tw`, P = `pp${uniq}@test.tw`;
+  const oa = await mk('oa', AA), ob = await mk('ob', BA);
+  await call(P, 'apply', 'POST', { display: '王小明' });
+  ok((await call(P, 'org/apply', 'POST', { org_id: oa })).status === 403, '公司申請：帳號未核准不能申請');
+  await call(ADMIN, 'users/' + encodeURIComponent(P), 'PUT', { status: 'approved', role: 'viewer', join_org: false });
+  ok((await call(P, 'me')).data.scope.org === '', '核准帳號：可以選擇先不加入企業');
+  ok((await call(P, 'org/apply', 'POST', { org_id: oa })).status === 400, '公司申請：還沒做名片不能申請');
+  let my = (await call(P, 'my-card')).data.card;
+  my = (await call(P, 'my-card', 'PUT', { data: { ...my.data, name: '王小明', title: '工程師', company: '公司oa' }, published: true, _v: my._v })).data.card;
+  const pub = () => call('', 'public/card/' + my.slug), P_ = encodeURIComponent(P);
+  ok((await call(P, 'org/apply')).data.orgs.some(o => o.id === oa) && (await call(P, 'org/apply', 'POST', { org_id: 'nope' })).status === 400, '公司申請：可以選公司；不存在的公司被擋');
+  r = await call(P, 'org/apply', 'POST', { org_id: oa, note: '研發部' });
+  ok(r.status === 201 && r.data.apply.state === 'pending' && !r.data.apply.hold, '公司申請：送出後是待確認');
+  r = await pub();
+  ok(r.status === 200 && r.data.card.confirming.org === '公司oa' && !r.data.card.badge, '公司申請：待確認時名片照常瀏覽，標示「名片確認中」');
+  ok((await call(P, 'me')).data.scope.org === '' && (await call(P, 'org/' + oa)).status === 404 && (await call(P, 'cards')).data.cards.length === 0, '公司申請：待確認時看不到公司任何資料');
+  ok((await call(AA, 'org')).data.applies[oa] === 1 && !(await call(AA, 'org')).data.applies[ob] && (await call(ADMIN, 'org')).data.applies[oa] === 1, '公司申請：管理員看得到自己公司的待確認筆數');
+  ok((await call(BA, `org/${oa}/applies`)).status === 404 && (await call(P, `org/${oa}/applies`)).status === 404 && (await call(FE, `org/${oa}/applies`)).status === 404, '公司申請：別家公司、一般人看不到申請');
+  let a = (await call(AA, `org/${oa}/applies`)).data.applies.find(x => x.email === P);
+  ok(a.state === 'pending' && a.note === '研發部' && a.card.data.name === '王小明', '公司申請：管理員看得到申請與名片內容');
+  const put = (who, body) => call(who, `org/${oa}/applies/${P_}`, 'PUT', body);
+  ok((await put(BA, { ok: false, reply: 'x', _v: a._v })).status === 404, '公司申請：別家公司的管理員不能處理');
+  ok((await put(AA, { ok: false, _v: a._v })).status === 400, '公司申請：否決要寫原因');
+  ok((await put(AA, { ok: false, reply: '查無此人', _v: a._v - 1 })).status === 409, '公司申請：用舊版本處理被擋（409）');
+  ok((await put(AA, { ok: false, reply: '查無此人', _v: a._v })).status === 200, '公司申請：否決');
+  r = await pub();
+  ok(r.status === 403 && r.data.confirming && r.data.error.includes('名片確認中') && !JSON.stringify(r.data).includes('王小明') && !JSON.stringify(r.data).includes('查無此人'), '否決：名片暫停瀏覽，顯示「名片確認中」，不洩漏內容與原因');
+  const page = await (await fetch(`${BASE}/share/${my.slug}`)).text();
+  ok(page.includes('<title>名片確認中</title>') && !page.includes('王小明') && (await call('', `public/card/${my.slug}/img/photo`)).status === 403, '否決：分享連結預覽與圖片也暫停');
+  r = await call(P, 'my-card');
+  ok(r.data.apply.hold && r.data.apply.rejected.reply === '查無此人', '否決：本人看得到原因');
+  const key = (await call(AA, 'org/' + oa)).data.org.join_key;
+  ok((await call(P, 'org/join', 'POST', { code: 'oa' + uniq, key })).status === 403, '否決：不能改用同公司的 QR code 直接加入');
+  r = await call(P, 'org/apply', 'POST', { org_id: oa });
+  ok(r.data.apply.state === 'pending' && r.data.apply.hold && (await pub()).status === 403, '否決後重新申請：仍暫停瀏覽，等確認通過才恢復');
+  r = await call(P, 'org/apply', 'DELETE');
+  ok(r.data.apply.state === 'rejected' && (await pub()).status === 403, '否決後取消重新申請：仍暫停瀏覽');
+  r = await call(P, 'org/apply', 'POST', { org_id: ob });
+  ok(r.data.apply.org.id === ob && r.data.apply.hold && (await pub()).status === 403, '否決後改向別家公司申請：仍暫停瀏覽');
+  a = (await call(AA, `org/${oa}/applies`)).data.applies.find(x => x.email === P);
+  ok((await call(AA, `org/${oa}/applies/${P_}/release`, 'POST', { _v: a._v })).status === 200 && (await pub()).status === 200, '解除暫停：名片恢復瀏覽');
+  r = await call(P, 'org/apply', 'POST', { org_id: oa });
+  ok(r.data.apply.org.id === oa && !(await call(BA, `org/${ob}/applies`)).data.applies.length, '公司申請：改選別家時，原本待確認的自動取消');
+  a = (await call(AA, `org/${oa}/applies`)).data.applies.find(x => x.email === P);
+  const sts = (await call(AA, 'org/' + oa)).data.statuses, on = sts.find(s => s.card_active);
+  my = (await call(P, 'my-card', 'PUT', { data: { ...my.data, title: '資深工程師' }, _v: my._v })).data.card;
+  ok((await put(AA, { ok: true, status_id: on.id, badge: true, _v: a._v, _cv: a.card._cv })).status === 409, '確認：審查時名片被本人改過要重新看（409）');
+  a = (await call(AA, `org/${oa}/applies`)).data.applies.find(x => x.email === P);
+  ok((await put(AA, { ok: true, _v: a._v, _cv: a.card._cv })).status === 400, '確認：要選人員狀態');
+  r = await put(AA, { ok: true, status_id: on.id, title: '資深工程師', emp_no: 'E9', badge: true, _v: a._v, _cv: a.card._cv });
+  ok(r.status === 200 && r.data.verified, '確認：成功並顯示公司認證標章');
+  const m = (await call(AA, `org/${oa}/members`)).data.members.find(x => x.email === P);
+  ok(m && m.role === 'member' && m.status_id === on.id && m.emp_no === 'E9' && m.join_via === 'apply' && (await call(P, 'me')).data.scope.org === oa, '確認：加入公司人員，狀態、職稱、員工編號正確');
+  r = await pub();
+  ok(r.status === 200 && r.data.card.badge.org === '公司oa' && !r.data.card.confirming, '確認：公開名片顯示標章，「名片確認中」消失');
+  ok((await put(AA, { ok: false, reply: 'x' })).status === 409 && (await call(P, 'org/apply', 'POST', { org_id: ob })).status === 409, '確認後：不能再否決同一筆申請；已是人員不能再申請別家');
+  const logs = (await call(ADMIN, 'audit')).data.logs;
+  ok(['password_forgot', 'org_apply', 'org_apply_reject', 'org_apply_approve', 'org_apply_release'].every(x => logs.some(l => l.action === x)), '忘記密碼、公司申請：有操作紀錄');
+  await call(ADMIN, 'org/' + oa, 'DELETE'); await call(ADMIN, 'org/' + ob, 'DELETE');
+}
+
 // ---- 清空資料庫（最後才做；做完從清空前備份還原）----
 {
   const before = (await call(ADMIN, 'wipe')).data;

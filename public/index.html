@@ -21,11 +21,27 @@
     <h1>名片客戶管理 CRM</h1>
     <p class="sub">請輸入帳號和密碼登入</p>
     <div class="field"><label for="lgUser">帳號（或 Email）</label><input type="text" id="lgUser" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="200" required></div>
-    <div class="field"><label for="lgPass">密碼</label><input type="password" id="lgPass" name="password" autocomplete="current-password" maxlength="100" required></div>
+    <div class="field"><label for="lgPass">密碼</label><div class="pw-row"><input type="password" id="lgPass" name="password" autocomplete="current-password" maxlength="100" required><button type="button" class="btn" id="lgEye" aria-pressed="false" aria-controls="lgPass">顯示密碼</button></div></div>
     <div class="err" id="lgErr"></div>
     <button class="btn pri" style="width:100%;padding:10px" type="submit" id="lgSubmit">登入</button>
     <p class="sub" style="margin-top:16px;text-align:center">還沒有帳號？<a href="#" id="toRegister">申請帳號</a></p>
-    <p class="muted" style="font-size:12px;text-align:center;margin:6px 0 0">忘記密碼請洽管理員重設</p>
+    <p style="text-align:center;margin:6px 0 0"><a href="#" id="toForgot">忘記密碼</a></p>
+  </form>
+</section>
+
+<!-- 忘記密碼：送出申請，由系統管理員重設 -->
+<section id="forgotView" class="center-view hidden">
+  <form class="login-box" id="forgotForm" autocomplete="on">
+    <h1>忘記密碼</h1>
+    <p class="sub">送出後，管理員會與您聯絡確認身分，並給您一組臨時密碼。<a href="#" id="fgBack">返回登入</a></p>
+    <div id="fgDone" class="ok-box hidden"></div>
+    <div id="fgFields">
+      <div class="field"><label for="fgUser">帳號（或 Email）*</label><input type="text" id="fgUser" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="200" required></div>
+      <div class="field"><label for="fgContact">聯絡方式（電話、LINE 或 Email）*</label><input type="text" id="fgContact" maxlength="100" required></div>
+      <div class="field"><label for="fgNote">說明（選填）</label><input type="text" id="fgNote" maxlength="300"></div>
+      <div class="err" id="fgErr"></div>
+      <button class="btn pri" style="width:100%;padding:10px" type="submit" id="fgSubmit">送出申請</button>
+    </div>
   </form>
 </section>
 
@@ -98,6 +114,7 @@
       <button data-tab="org" id="navOrg"><i>🏛️</i><span>企業資料</span></button>
       <button data-tab="orgcards" id="navOrgCards" class="hidden"><i>📒</i><span>公司名片夾</span></button>
       <button data-tab="orgppl" id="navOrgPpl" class="hidden"><i>🧑‍💼</i><span>組織與人員</span></button>
+      <button data-tab="orgapply" id="navOrgApply" class="hidden"><i>🙋</i><span>公司申請確認</span> <span class="badge hidden" id="orgApplyBadge"></span></button>
       <button data-tab="orgrev" id="navOrgRev" class="hidden"><i>✅</i><span>名片審查</span> <span class="badge hidden" id="orgRevBadge"></span></button>
       <button data-tab="orgstat" id="navOrgStat" class="hidden"><i>🚥</i><span>人員狀態管理</span></button>
       <button data-tab="orggrp" id="navOrgGrp" class="hidden"><i>👪</i><span>分享群組</span></button></div>
@@ -268,6 +285,14 @@
         <span class="stat" id="opStat"></span><span class="spacer"></span><button class="btn" id="opQr">📱 加入 QR code</button><button class="btn pri" id="opAdd">＋ 加入人員</button></div>
       <div class="panel" id="opList"></div>
       <p class="muted" style="font-size:12px">人員掃描企業的 QR code 就會加入；也可以用帳號名稱或 Email 加入已經有帳號的人。人員離職時把狀態改成「已離職」（名片停用的狀態），他的網頁名片與 LINE 名片會顯示「此名片已停用」。移除人員只做標記，可以還原。</p>
+    </div>
+    <div id="tab-orgapply" class="hidden">
+      <div class="org-bar"></div>
+      <div id="oaOther"></div>
+      <div class="toolbar"><select id="oaState" title="依申請狀態篩選"><option value="pending">待確認</option><option value="">全部</option><option value="approved">已確認</option><option value="rejected">已否決</option><option value="hold">暫停瀏覽中</option></select>
+        <span class="stat" id="oaStat"></span></div>
+      <div class="panel" id="oaList"></div>
+      <p class="muted" style="font-size:12px">還沒加入公司的人在「我的名片 → 編輯名片」選擇本公司送出申請後，會出現在這裡。確認後他會加入「組織與人員」；否決後他的網頁名片暫停瀏覽，只顯示「名片確認中」。</p>
     </div>
     <div id="tab-orgrev" class="hidden">
       <div class="org-bar"></div>
@@ -453,6 +478,9 @@
     <div id="tab-users" class="hidden">
       <div class="toolbar"><span class="stat">新使用者用自己的 Email 登入後會送出申請，核准後才看得到名片。角色：管理員＝全部權限；編輯者＝可新增/修改/刪除名片；檢視者＝只能查看。</span>
         <span class="spacer"></span><button class="btn pri" id="btnAddUser">＋ 直接加入帳號</button></div>
+      <div id="pwPanel" class="hidden"><h3 class="h">忘記密碼申請</h3>
+        <p class="muted" style="margin-top:0">任何人都可以在登入頁送出申請。重設前請先用帳號登記的電話或公司內部的方式聯絡本人，確認真的是他申請的，不要只依申請時留的聯絡方式。</p>
+        <div class="panel" id="pwList"></div><h3 class="h">帳號清單</h3></div>
       <div class="panel" id="userList"></div>
     </div>
 
@@ -605,6 +633,7 @@
 <script src="remind-core.js"></script>
 <script src="reminders.js"></script>
 <script src="org.js"></script>
+<script src="orgapply.js"></script>
 <script src="projects.js"></script>
 </body>
 </html>

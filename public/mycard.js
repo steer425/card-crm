@@ -3,17 +3,17 @@
    我的名片是個人的資料（rules.md §8、§9）：只有本人看得到、改得到；伺服器 /api/my-card 只讀寫登入者自己的那一張。
    依賴 app.js（api、esc、toast、alertBox、busy…）、showcase.js（圖片工具）、scan.js（aiRead、ocrRecognize…）、mycard-kit.js。 */
 const MK=MyCardKit;
-let mc=null, mcSettings={liff_id:'',pay_note:''}, mcLoading=null, mcOrg=null;   // mcOrg：所屬企業與公司認證狀態（v1.21.0）
+let mc=null, mcSettings={liff_id:'',pay_note:''}, mcLoading=null, mcOrg=null, mcApply=null;   // mcOrg：所屬企業與公司認證狀態（v1.21.0）；mcApply：公司申請狀態（v1.24.0）
 const MC_GROUPS={base:'基本資料',contact:'聯絡方式',social:'社群',more:'介紹'};
 
 async function mcLoad(force){
   if(mc&&!force) return mc;
-  if(!mcLoading) mcLoading=api('my-card').then(r=>{ mc=r.card; mcSettings=r.settings||mcSettings; mcOrg=r.org||null; return mc; }).finally(()=>{ mcLoading=null; });
+  if(!mcLoading) mcLoading=api('my-card').then(r=>{ mc=r.card; mcSettings=r.settings||mcSettings; mcOrg=r.org||null; mcApply=r.apply||null; return mc; }).finally(()=>{ mcLoading=null; });
   return mcLoading;
 }
 // 存檔：patch 可含 data、images、web、line、published。別的裝置先改過會回 409
 async function mcSave(patch){
-  try{ const r=await api('my-card',{method:'PUT',body:{...patch,_v:mc._v}}); mc=r.card; if(r.org!==undefined) mcOrg=r.org; return mc; }
+  try{ const r=await api('my-card',{method:'PUT',body:{...patch,_v:mc._v}}); mc=r.card; if(r.org!==undefined){ mcOrg=r.org; mcApply=r.apply||null; } return mc; }
   catch(e){ if(e.status===409){ await mcLoad(true); throw new Error(e.message+'（已重新載入最新的內容）'); } throw e; }
 }
 // 給共用元件用的卡片物件：依網頁名片的「公開欄位」過濾（與伺服器公開端點相同）
@@ -24,8 +24,9 @@ function mcKitCard(src){
   const line={...m.line}; if(line.hero!=='none'&&!imgs[line.hero]) line.hero='none';
   // 公司認證標章（與伺服器公開端點相同的條件：已核准、內容沒改過、名片有效）
   const badge=mcOrg&&mcOrg.verified&&mcOrg.org?{org:mcOrg.org.name,en:mcOrg.org.en,code:mcOrg.org.code,logo:mcOrg.org.logo?`/api/public/org-logo/${mcOrg.org.id}?v=${mcOrg.org.logo_v}`:'',at:mcOrg.rv_at}:null;
-  return {slug:m.slug,data,imgs,web:m.web,line,liff_id:mcSettings.liff_id,badge};
+  return {slug:m.slug,data,imgs,web:m.web,line,liff_id:mcSettings.liff_id,badge,confirming:mcApply?{org:mcApply.org.name}:null};
 }
+const MC_HOLD='<div class="notice warn">公司沒有通過你的申請，網頁名片與 LINE 名片暫停瀏覽，別人只會看到「名片確認中」。<button type="button" class="btn sm" data-go="myedit">查看原因、重新申請</button></div>';
 const mcImgUrl=k=>mc.data[k]?imgUrl(mc.data[k]):'';
 const mcShareUrl=()=>location.origin+'/share/'+mc.slug;
 
@@ -357,6 +358,7 @@ function mlRender(){
   const n=[];
   if(!mc.published) n.push('<div class="notice">要先公開「網頁名片」，LINE 名片的按鈕與圖片才能讓對方使用。<button type="button" class="btn sm" data-go="myweb">前往網頁名片</button></div>');
   if(!mcSettings.liff_id) n.push(`<div class="notice">系統還沒有設定 LINE（LIFF ID），暫時不能用「在 LINE 分享名片」選好友傳送；可以先用「用 LINE 傳網頁名片連結」。${isAdmin()?'<button type="button" class="btn sm" data-go="mycards">前往設定</button>':'請洽管理員設定。'}</div>`);
+  if(mcApply&&mcApply.hold) n.unshift(MC_HOLD);
   $('#mlNotice').innerHTML=n.join('');
   mlPreview();
 }
@@ -395,7 +397,7 @@ let mwDraft=null, mwPubDraft=false;
 function mwRender(){
   const url=mcShareUrl();
   $('#mwLink').innerHTML=`<div class="mc-link"><span class="muted">網址</span><code>${esc(url)}</code><button type="button" class="btn sm" data-copy="${esc(url)}">複製</button>
-    <span class="muted">瀏覽 ${mc.views||0} 次</span></div>${mc.blocked?'<div class="notice warn">管理員已停止公開你的網頁名片，請洽管理員。</div>':''}`;
+    <span class="muted">瀏覽 ${mc.views||0} 次</span></div>${mc.blocked?'<div class="notice warn">管理員已停止公開你的網頁名片，請洽管理員。</div>':''}${mcApply&&mcApply.hold?MC_HOLD:''}`;
   $('#mwPub').checked=mwPubDraft;
   $('#mwTheme').innerHTML=mcThemeHtml(mwDraft.theme,'mw');
   $('#mwQr').checked=mwDraft.qr!==false;
@@ -423,7 +425,7 @@ $('#mwPrev').addEventListener('click',e=>{ const a=e.target.closest('a,button');
 $('#mwQrBtn').onclick=()=>{ const u=mcShareUrl();
   const m=openModal(`<h2>網頁名片 QR code</h2><div class="body pair-qr"><p>${mc.published?'讓對方用手機掃描，就能打開你的網頁名片。':'<b>網頁名片還沒有公開</b>，對方掃描後會看到「找不到」。'}</p><div class="qr">${qrSvg(u)}</div><p class="muted">${esc(u)}</p></div>
     <div class="foot"><button class="btn pri" data-x>關閉</button></div>`,1); m.querySelector('[data-x]').onclick=()=>m.remove(); };
-document.addEventListener('click',e=>{ const g=e.target.closest('#tab-myline [data-go]'); if(g) switchTab(g.dataset.go); });
+document.addEventListener('click',e=>{ const g=e.target.closest('#tab-myline [data-go],#tab-myweb [data-go]'); if(g) switchTab(g.dataset.go); });
 
 /* ============ 名片方案管理（管理員） ============ */
 const PLAN_TXT=r=>r.paid?'付費':r.plan==='paid'?'付費（已到期）':'免費';

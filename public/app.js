@@ -95,7 +95,9 @@ const ACTION_NAMES = {card_create:'新增名片',card_update:'修改名片',card
   org_group_create:'新增分享群組',org_group_update:'修改分享群組',org_group_delete:'刪除分享群組',org_group_restore:'還原分享群組',
   org_member_add:'加入企業人員',org_member_update:'修改企業人員',org_member_remove:'移除企業人員',org_member_restore:'還原企業人員',org_share:'名片分享設定',
   org_review_request:'名片送公司審查',org_review_approve:'核准名片（公司認證）',org_review_reject:'退回名片',org_review_revoke:'撤銷公司認證',
-  card_owner:'指定負責人',card_transfer:'轉出名片到別家企業',org_editors:'設定客戶名片維護人員',org_seed_scope:'客戶資料歸 fmh（v1.22.0）'};
+  card_owner:'指定負責人',card_transfer:'轉出名片到別家企業',org_editors:'設定客戶名片維護人員',org_seed_scope:'客戶資料歸 fmh（v1.22.0）',
+  password_forgot:'申請忘記密碼',password_forgot_dismiss:'忘記密碼申請不處理',org_apply:'送出公司申請',org_apply_cancel:'取消公司申請',
+  org_apply_approve:'確認公司申請',org_apply_reject:'否決公司申請（名片暫停瀏覽）',org_apply_release:'解除名片暫停瀏覽'};
 
 /* ---------- 工具 ---------- */
 const $=s=>document.querySelector(s);
@@ -103,7 +105,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove('show'),2400)}
 function today(){const d=new Date();return d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')}
 const fmtTime=t=>t?new Date(t).toLocaleString('zh-TW',{hour12:false}):'—';
-function show(id){['#bootView','#loginView','#registerView','#applyView','#appView'].forEach(x=>$(x).classList.toggle('hidden',x!==id))}
+function show(id){['#bootView','#loginView','#registerView','#forgotView','#applyView','#appView'].forEach(x=>$(x).classList.toggle('hidden',x!==id))}
 
 // 本機測試：<img> 帶不了標頭，同步寫一份 cookie
 try{const dev=localStorage.getItem('crm_dev_email'); if(dev) document.cookie='crm_dev_email='+encodeURIComponent(dev)+'; path=/; SameSite=Strict';}catch(e){}
@@ -181,10 +183,25 @@ async function logout(){
 
 /* ---------- 帳號密碼登入／申請帳號 ---------- */
 function showLogin(msg){
-  show('#loginView'); $('#lgErr').textContent=msg||''; setTimeout(()=>$('#lgUser').focus(),30);
+  show('#loginView'); lgEye(false); $('#lgErr').textContent=msg||''; setTimeout(()=>$('#lgUser').focus(),30);
 }
+// 顯示密碼（送出時一律改回隱藏）
+function lgEye(on){ $('#lgPass').type=on?'text':'password'; const b=$('#lgEye'); b.textContent=on?'隱藏密碼':'顯示密碼'; b.setAttribute('aria-pressed',String(on)); }
+$('#lgEye').onclick=()=>{ lgEye($('#lgPass').type==='password'); $('#lgPass').focus(); };
+// 忘記密碼：送出申請給系統管理員（不論帳號存不存在，畫面都顯示同樣的訊息）
+$('#toForgot').onclick=e=>{ e.preventDefault(); show('#forgotView'); $('#fgDone').classList.add('hidden'); $('#fgFields').classList.remove('hidden'); $('#fgErr').textContent='';
+  if(!$('#fgUser').value) $('#fgUser').value=$('#lgUser').value.trim(); $('#fgUser').focus(); };
+$('#fgBack').onclick=e=>{ e.preventDefault(); showLogin(); };
+$('#forgotForm').addEventListener('submit',async e=>{
+  e.preventDefault(); const b=$('#fgSubmit'); if(b.disabled) return; b.disabled=true; $('#fgErr').textContent='';
+  try{ await api('forgot-password',{method:'POST',noExpire:1,body:{username:$('#fgUser').value.trim(),contact:$('#fgContact').value.trim(),note:$('#fgNote').value.trim()}});
+    $('#forgotForm').reset(); $('#fgFields').classList.add('hidden'); const d=$('#fgDone'); d.classList.remove('hidden');
+    d.textContent='申請已送出。帳號資料正確的話，管理員會看到這筆申請並與您聯絡。如果一直沒有收到回覆，請確認帳號或 Email 有沒有打錯，再送一次。';
+  }catch(err){ $('#fgErr').textContent=err.message; }
+  finally{ b.disabled=false; }
+});
 $('#loginForm').addEventListener('submit',async e=>{
-  e.preventDefault(); const b=$('#lgSubmit'); if(b.disabled) return; b.disabled=true; $('#lgErr').textContent='';
+  e.preventDefault(); const b=$('#lgSubmit'); if(b.disabled) return; lgEye(false); b.disabled=true; $('#lgErr').textContent='';
   try{ await api('login',{method:'POST',body:{username:$('#lgUser').value.trim(),password:$('#lgPass').value},noExpire:1}); $('#lgPass').value=''; await boot(); }
   catch(err){ $('#lgErr').textContent=err.message; $('#lgPass').select(); }
   finally{ b.disabled=false; }
@@ -270,8 +287,9 @@ async function enterApp(){
   $('#whoName').textContent=`${me.display||myEmail}（${scope&&scope.org?(scope.admin?'公司名片管理員':scope.edit?'維護人員':'查看'):ROLE_NAMES[me.role]}）`;
   $('#whoName').title=scope&&scope.org?`所屬企業：${scope.name}`:'尚未加入企業';
   $('#noOrgNote').classList.toggle('hidden',!!(scope&&scope.org));
-  $('#noOrgNote').innerHTML=scope&&scope.reason==='inactive'?'您在公司的人員狀態已停用（例如已離職），看不到客戶名片。':'您還沒有加入企業，看不到客戶名片。客戶名片屬於公司，請向公司名片管理員索取加入的 QR code，或到「企業資料」掃描加入。';
+  $('#noOrgNote').innerHTML=scope&&scope.reason==='inactive'?'您在公司的人員狀態已停用（例如已離職），看不到客戶名片。':'您還沒有加入企業，看不到客戶名片。客戶名片屬於公司，請先做好自己的名片，再到<a href="#myedit" data-goapply>「我的名片 → 編輯名片」</a>選擇公司送請確認；或向公司名片管理員索取加入的 QR code。';
   ['#navAdd','#navScan','#navReview','#navHistory','#navCstatus','#btnBulkTag'].forEach(s=>$(s).classList.toggle('hidden',!canEdit()));
+  const ga=$('#noOrgNote [data-goapply]'); if(ga) ga.onclick=e=>{ e.preventDefault(); switchTab('myedit'); };
   initTagFilter();
   ['#navUsers','#navAudit','#navMyCards'].forEach(s=>$(s).classList.toggle('hidden',!isAdmin()));
   // 資料與備份：公司名片管理員也可以用（只看得到自己企業的）；AI 設定、補縮圖、清空資料庫只有系統管理員
@@ -314,7 +332,7 @@ const syncNow=()=>{ loadCards(false); if(isAdmin()) refreshPending(); };
 function applyLocal(card,quiet){ const i=cards.findIndex(c=>c.id===card.id); if(i>=0) cards[i]=card; else cards.push(card); cardsRev++; if(quiet) return; buildCatFilter(); renderCards(); }
 
 /* ---------- 分頁籤 ---------- */
-const TABS=['cards','remind','cdates','projects','org','orgcards','orgppl','orgrev','orgstat','orggrp','myscan','myedit','myline','myweb','mycards','companies','favs','comgmt','tagco','tags','cstatus','add','scan','review','history','users','data','audit'];
+const TABS=['cards','remind','cdates','projects','org','orgcards','orgppl','orgapply','orgrev','orgstat','orggrp','myscan','myedit','myline','myweb','mycards','companies','favs','comgmt','tagco','tags','cstatus','add','scan','review','history','users','data','audit'];
 const TAB_HOOKS={};   // 其他檔案（scan.js）註冊：TAB_HOOKS.scan={enter(){},leave(){}}
 let curTab='';
 document.querySelectorAll('#sideNav button[data-tab]').forEach(b=>b.onclick=()=>{ switchTab(b.dataset.tab); document.body.classList.remove('nav-open'); });
@@ -327,7 +345,7 @@ function switchTab(t){
   if(['cdates','projects'].includes(t)&&!(scope&&scope.org)) t='cards';
   if(['add','scan','review','history','cstatus'].includes(t)&&!canEdit()) t='cards';
   // 企業管理分頁：公司名片管理員或系統管理員（還沒載入企業資料時先放行，載入後 orgNav 會再檢查）
-  if(['orgppl','orgrev','orgstat','orggrp'].includes(t)&&typeof orgOv!=='undefined'&&orgOv&&!orgCanManage()) t='org';
+  if(['orgppl','orgapply','orgrev','orgstat','orggrp'].includes(t)&&typeof orgOv!=='undefined'&&orgOv&&!orgCanManage()) t='org';
   if(curTab&&curTab!==t&&TAB_HOOKS[curTab]&&TAB_HOOKS[curTab].leave) TAB_HOOKS[curTab].leave();
   curTab=t;
   document.querySelectorAll('#sideNav button[data-tab],#shortcuts button[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));
@@ -648,9 +666,9 @@ function cleanFor(k,t){
 function fillGuess(f){ Object.entries(f).forEach(([k,v])=>{ const el=addForm.elements[k]; if(el&&!el.value) el.value=v; }); checkDup(); }
 
 /* ============ 帳號管理 ============ */
-let usersCache=[];
+let usersCache=[], pwRequests=[];   // pwRequests：待處理的忘記密碼申請（v1.24.0）
 async function refreshPending(){
-  try{ const r=await api('users'); usersCache=r.users; const n=usersCache.filter(u=>u.status==='pending').length;
+  try{ const r=await api('users'); usersCache=r.users; pwRequests=r.pw_requests||[]; const n=usersCache.filter(u=>u.status==='pending').length+pwRequests.length;
     const b=$('#pendingBadge'); b.textContent=n; b.classList.toggle('hidden',!n);
   }catch(e){}
 }
@@ -666,17 +684,20 @@ const userLV=ListView($('#userList'),{id:'users',title:'帳號清單',sort:{k:'a
   actions:u=>`${u.status==='pending'?`<button class="btn sm pri" data-approve="${esc(u.email)}">核准</button> <button class="btn sm danger" data-reject="${esc(u.email)}">拒絕</button> `:''}<button class="btn sm" data-ue="${esc(u.email)}">編輯</button>${u.username?` <button class="btn sm" data-rp="${esc(u.email)}">重設密碼</button>`:''}${u.email!==myEmail?` <button class="btn sm danger" data-ud="${esc(u.email)}">刪除</button>`:''}`});
 async function renderUsers(){
   try{ await refreshPending(); }catch(e){}
-  userLV.set(usersCache);
+  userLV.set(usersCache); pwRender();
+}
+function resetPassword(em){
+  const u=usersCache.find(x=>x.email===em);
+  confirmBox(`確定重設「${u?.display||em}」（帳號 ${u?.username||''}）的密碼？\n系統會產生一組臨時密碼，對方原本的密碼和所有登入都會失效。`,()=>busy(null,async()=>{
+    const r=await api('users/'+encodeURIComponent(em)+'/reset-password',{method:'POST',body:{}}); await renderUsers(); showTempPassword(r.username,r.temp);
+  }),'重設密碼');
 }
 $('#userList').addEventListener('click',e=>{
   const b=e.target.closest('button'); if(!b||!isAdmin()) return;
   if(b.dataset.approve) userDialog(b.dataset.approve,'approve');
   if(b.dataset.reject) userDialog(b.dataset.reject,'reject');
   if(b.dataset.ue) userDialog(b.dataset.ue,'edit');
-  if(b.dataset.rp){ const em=b.dataset.rp, u=usersCache.find(x=>x.email===em);
-    confirmBox(`確定重設「${u?.display||em}」（帳號 ${u?.username||''}）的密碼？\n系統會產生一組臨時密碼，對方原本的密碼和所有登入都會失效。`,()=>busy(null,async()=>{
-      const r=await api('users/'+encodeURIComponent(em)+'/reset-password',{method:'POST',body:{}}); await renderUsers(); showTempPassword(r.username,r.temp);
-    }),'重設密碼'); }
+  if(b.dataset.rp) resetPassword(b.dataset.rp);
   if(b.dataset.ud){ const em=b.dataset.ud; confirmBox(`確定刪除帳號「${em}」？\n對方之後若再登入，會需要重新申請。`,()=>busy(null,async()=>{await api('users/'+encodeURIComponent(em),{method:'DELETE'});await renderUsers();toast('帳號已刪除')})); }
 });
 function userDialog(email,mode){
@@ -686,6 +707,7 @@ function userDialog(email,mode){
     <div class="field"><label>姓名</label><input type="text" id="uDisp" value="${esc(u.display)}" maxlength="50"></div>
     ${mode==='edit'?`<div class="field"><label>帳號名稱（登入用）</label><input type="text" id="uUser" value="${esc(u.username||'')}" maxlength="30" autocapitalize="off" spellcheck="false" placeholder="3～30 個英文字母、數字或 . _ -"></div>`:''}
     ${mode!=='reject'?`<div class="field"><label>角色 <span class="muted">（編輯者＝所屬企業的客戶名片維護人員，之後可由公司名片管理員在「企業資料」調整）</span></label><select id="uRole">${Object.entries(ROLE_NAMES).map(([k,v])=>`<option value="${k}" ${(mode==='approve'?'viewer':u.role)===k?'selected':''}>${v}</option>`).join('')}</select></div>`:''}
+    ${mode==='approve'&&scope&&scope.org?`<div class="field"><label>所屬公司</label><select id="uJoin"><option value="1">直接加入「${esc(scope.name)}」（確定是本公司的人）</option><option value="">先不加入，由本人做好名片後選公司送請確認</option></select></div>`:''}
     ${mode==='edit'?`<div class="field"><label>狀態</label><select id="uStatus">${Object.entries(STATUS_NAMES).map(([k,v])=>`<option value="${k}" ${u.status===k?'selected':''}>${v}</option>`).join('')}</select></div>`:''}
     ${mode==='reject'?'<div class="field"><label>拒絕原因（會顯示給申請人）</label><input type="text" id="uNote" maxlength="300"></div>':''}
     <div class="err" id="uErr"></div></div>
@@ -693,7 +715,7 @@ function userDialog(email,mode){
   m.querySelector('[data-n]').onclick=()=>m.remove();
   m.querySelector('[data-y]').onclick=()=>busy(m.querySelector('[data-y]'),async()=>{
     const body={display:m.querySelector('#uDisp').value};
-    if(mode==='approve'){ body.status='approved'; body.role=m.querySelector('#uRole').value; }
+    if(mode==='approve'){ body.status='approved'; body.role=m.querySelector('#uRole').value; if(m.querySelector('#uJoin')) body.join_org=!!m.querySelector('#uJoin').value; }
     if(mode==='reject'){ body.status='rejected'; body.review_note=m.querySelector('#uNote').value; }
     if(mode==='edit'){ body.role=m.querySelector('#uRole').value; body.status=m.querySelector('#uStatus').value; body.username=m.querySelector('#uUser').value.trim(); }
     try{ await api('users/'+encodeURIComponent(email),{method:'PUT',body}); }
