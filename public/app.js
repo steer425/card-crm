@@ -97,7 +97,7 @@ const ACTION_NAMES = {card_create:'新增名片',card_update:'修改名片',card
   org_review_request:'名片送公司審查',org_review_approve:'核准名片（公司認證）',org_review_reject:'退回名片',org_review_revoke:'撤銷公司認證',
   card_owner:'指定負責人',card_transfer:'轉出名片到別家企業',org_editors:'設定客戶名片維護人員',org_seed_scope:'客戶資料歸 fmh（v1.22.0）',
   oauth_link:'綁定 Google／LINE 登入',oauth_unlink:'解除 Google／LINE 綁定',password_forgot:'申請忘記密碼',password_forgot_dismiss:'忘記密碼申請不處理',org_apply:'送出公司申請',org_apply_cancel:'取消公司申請',
-  org_move:'批次更改公司',org_apply_approve:'確認公司申請',org_apply_reject:'否決公司申請（名片暫停瀏覽）',org_apply_release:'解除名片暫停瀏覽'};
+  org_move:'批次更改公司',org_apply_approve:'確認公司申請',org_apply_reject:'否決公司申請（名片暫停瀏覽）',org_apply_release:'解除名片暫停瀏覽',ann_create:'新增公告',ann_update:'修改公告',ann_delete:'刪除公告',ann_restore:'還原公告'};
 
 /* ---------- 工具 ---------- */
 const $=s=>document.querySelector(s);
@@ -315,11 +315,13 @@ async function enterApp(){
   ['#btnBulkOwner','#btnTransfer'].forEach(s=>$(s).classList.toggle('hidden',!isCardAdmin()));
   ['#navCdates','#navProjects'].forEach(s=>$(s).classList.toggle('hidden',!(scope&&scope.org)));
   document.querySelectorAll('#sideNav .side-g').forEach(g=>g.classList.toggle('hidden',![...g.querySelectorAll('button[data-tab]')].some(b=>!b.classList.contains('hidden'))));
-  initSideNav(); loadPrefs();
+  initSideNav(); await loadPrefs();
   $('#btnAdd').classList.toggle('hidden',!canEdit());
   $('#btnLogout').onclick=logout; $('#btnMyAcct').onclick=()=>myAccount(false);
   buildAddForm();
-  switchTab(location.hash.slice(1)||'cards');
+  switchTab(location.hash.slice(1)||ui.home||'cards');
+  $('#btnSettings').onclick=()=>{ document.body.classList.remove('nav-open'); openSettings(); };
+  annInit().catch(()=>{});   // 系統公告讀取失敗不影響其他功能，下次同步再試
   await loadCards(true);
   loadTagDefs(); loadCompanyMeta(); rmInit(); if(typeof orgInit==='function') orgInit();
   if(isAdmin()){ refreshPending(); if(typeof mcPlanBadge==='function') mcPlanBadge(); }
@@ -344,12 +346,12 @@ async function loadCards(full){
     setSync(true);
   }catch(e){ setSync(false,e.status===401?'需重新登入':'離線'); if(full) alertBox(e.message); }
 }
-const syncNow=()=>{ loadCards(false); if(isAdmin()) refreshPending(); };
+const syncNow=()=>{ loadCards(false); annSync(); if(isAdmin()) refreshPending(); };
 // quiet＝大量存檔時先不重畫清單，最後再一次重畫
 function applyLocal(card,quiet){ const i=cards.findIndex(c=>c.id===card.id); if(i>=0) cards[i]=card; else cards.push(card); cardsRev++; if(quiet) return; buildCatFilter(); renderCards(); }
 
 /* ---------- 分頁籤 ---------- */
-const TABS=['cards','remind','cdates','projects','org','orgcards','orgppl','orgapply','orgrev','orgstat','orggrp','myscan','myedit','myline','myweb','mycards','companies','favs','comgmt','tagco','tags','cstatus','add','scan','review','history','users','data','audit'];
+const TABS=['ann','cards','remind','cdates','projects','org','orgcards','orgppl','orgapply','orgrev','orgstat','orggrp','myscan','myedit','myline','myweb','mycards','companies','favs','comgmt','tagco','tags','cstatus','add','scan','review','history','users','data','audit'];
 const TAB_HOOKS={};   // 其他檔案（scan.js）註冊：TAB_HOOKS.scan={enter(){},leave(){}}
 let curTab='';
 document.querySelectorAll('#sideNav button[data-tab]').forEach(b=>b.onclick=()=>{ switchTab(b.dataset.tab); document.body.classList.remove('nav-open'); });
@@ -379,22 +381,19 @@ function switchTab(t){
 // 可用的功能（依權限）：取自左側選單上沒有隱藏的按鈕
 function tabInfo(){ return [...document.querySelectorAll('#sideNav button[data-tab]')].filter(b=>!b.classList.contains('hidden'))
   .map(b=>({t:b.dataset.tab,icon:b.querySelector('i').textContent,label:b.querySelector('span').textContent})); }
-const NAV_KEY='crm_nav_mini';
 function initSideNav(){
-  let mini=false; try{ mini=localStorage.getItem(NAV_KEY)==='1'; }catch(e){}
-  document.body.classList.toggle('nav-mini',mini);
   $('#navToggle').onclick=()=>{
     if(window.innerWidth<=760){ document.body.classList.toggle('nav-open'); return; }
-    const m=!document.body.classList.contains('nav-mini'); document.body.classList.toggle('nav-mini',m);
-    try{ localStorage.setItem(NAV_KEY,m?'1':'0'); }catch(e){}
+    uiSave({...ui,mini:!ui.mini}).catch(e=>alertBox(e.message));   // 收合狀態記在個人設定（設置）
   };
   $('#sideMask').onclick=()=>document.body.classList.remove('nav-open');
   document.querySelectorAll('#sideNav button[data-tab]').forEach(b=>b.title=b.querySelector('span').textContent);
 }
-// 個人設定（存在伺服器，換電腦也一樣）：shortcuts＝標題區捷徑；fav_companies＝我的最愛公司
+// 個人設定（存在伺服器，換電腦也一樣）：shortcuts＝標題區捷徑；fav_companies＝我的最愛公司；ui＝設置；ann_read＝已讀公告
 let prefs={shortcuts:[],fav_companies:[]};
 async function loadPrefs(){
-  try{ const r=await api('prefs'); prefs={shortcuts:[],fav_companies:[],...r.prefs}; }catch(e){}
+  try{ const r=await api('prefs'); prefs={shortcuts:[],fav_companies:[],...r.prefs}; uiFromPrefs(prefs); }
+  catch(e){ uiSet(ui); }   // 讀不到時先用這台電腦上次的外觀
   renderShortcuts(); if(typeof favRefresh==='function') favRefresh();
 }
 async function savePref(k,v){ prefs[k]=v; await api('prefs/'+k,{method:'PUT',body:{v}}); }
@@ -518,7 +517,7 @@ function fieldInputs(c,opts={}){
   const cats=[...new Set(cards.map(x=>x.cat).filter(Boolean))].sort();
   return `${FIELDS.map(f=>`<div class="${f.span?'span'+f.span:''}"><label>${f.label}${f.k==='id'&&opts.idHint?'<span class="muted">（'+opts.idHint+'）</span>':''}</label>
       ${f.area?`<textarea name="${f.k}" rows="2">${esc(c[f.k])}</textarea>`:
-      `<input type="text" name="${f.k}" value="${esc(c[f.k])}" ${f.k==='cat'?`list="catList${opts.sfx||''}"`:''} ${f.k==='id'&&opts.idLocked?'readonly style="background:#f3f5f8"':''}>`}</div>`).join('')}
+      `<input type="text" name="${f.k}" value="${esc(c[f.k])}" ${f.k==='cat'?`list="catList${opts.sfx||''}"`:''} ${f.k==='id'&&opts.idLocked?'readonly style="background:var(--hover)"':''}>`}</div>`).join('')}
     <div class="span3"><label>標籤 <span class="muted">（例如：2026 電腦展、潛在客戶、供應商；輸入後按 Enter）</span></label><div class="tag-slot"></div><input type="hidden" name="tags" value="${esc(c.tags||'')}"></div>
     <div class="span3"><label>角色</label><div class="checks">${ROLE_FIELDS.map(r=>`<label><input type="checkbox" name="${r.k}" ${c[r.k]?'checked':''}> ${r.label}</label>`).join('')}</div></div>
     <datalist id="catList${opts.sfx||''}">${cats.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`;
@@ -998,10 +997,10 @@ async function renderAudit(){
 $('#btnAuditReload').onclick=renderAudit;
 
 document.addEventListener('DOMContentLoaded',()=>{
-  const vb=$('#verBtn'); vb.textContent='v'+APP_VERSION; vb.onclick=showChangelog;
+  const vb=$('#verBtn'); vb.innerHTML=`v${esc(APP_VERSION)}<small>${esc(APP_DATE)}</small>`; vb.onclick=showChangelog;
   boot();
 });
 function showChangelog(){
-  const m=openModal(`<h2>版本更新紀錄（目前 v${esc(APP_VERSION)}）</h2><div class="body changelog">${CHANGELOG.map(r=>`<h3>v${esc(r.v)} <span class="muted">${esc(r.date)}</span></h3><ul>${r.items.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`).join('')}</div><div class="foot"><button class="btn pri" data-x>關閉</button></div>`);
+  const m=openModal(`<h2>版本更新紀錄（目前 v${esc(APP_VERSION)}，${esc(APP_DATE)} 修改）</h2><div class="body changelog">${CHANGELOG.map(r=>`<h3>v${esc(r.v)} <span class="muted">${esc(r.date)}</span></h3><ul>${r.items.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`).join('')}</div><div class="foot"><button class="btn pri" data-x>關閉</button></div>`);
   m.querySelector('[data-x]').onclick=()=>m.remove();
 }

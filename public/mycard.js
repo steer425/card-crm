@@ -376,7 +376,7 @@ $('#mlSave').onclick=e=>busy(e.target,async()=>{ await mcSave({line:mlDraft}); m
 $('#mlCopy').onclick=async()=>{
   const j=JSON.stringify(MK.flexMessage(mlCard()),null,2);
   try{ await navigator.clipboard.writeText(j); toast('已複製 Flex Message JSON（可貼到 LINE Flex Message Simulator 或官方帳號）'); }
-  catch(x){ const m=openModal(`<h2>Flex Message JSON</h2><div class="body"><textarea rows="16" style="width:100%;font-family:monospace;font-size:12px" readonly>${esc(j)}</textarea></div><div class="foot"><button class="btn pri" data-x>關閉</button></div>`); m.querySelector('[data-x]').onclick=()=>m.remove(); }
+  catch(x){ const m=openModal(`<h2>Flex Message JSON</h2><div class="body"><textarea rows="16" style="width:100%;font-family:monospace;font-size:calc(12px*var(--fs))" readonly>${esc(j)}</textarea></div><div class="foot"><button class="btn pri" data-x>關閉</button></div>`); m.querySelector('[data-x]').onclick=()=>m.remove(); }
 };
 $('#mlLink').onclick=()=>{ if(!mc.published){ alertBox('請先到「網頁名片」勾選公開，別人才看得到連結內容。'); return; }
   const nm=mc.data.name||mc.data.ename||''; window.open('https://line.me/R/share?text='+encodeURIComponent(nm+' 的名片 '+mcShareUrl()),'_blank','noopener'); };
