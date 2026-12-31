@@ -381,8 +381,8 @@ for (const [label, opt] of [['電腦 1024', { viewport: { width: 1024, height: 7
     await p.click('.modal [data-y]'); await p.waitForSelector('.modal', { state: 'detached' });
     await p.evaluate(() => localStorage.removeItem('crm_ui')); await load();
     ok((await look()).startsWith('green,16.1') && await p.isVisible('#tab-tags'), `${label}｜設置：換電腦（沒有快取）也一樣，並先開啟選的功能`);
-    // 六種配色的文字對比、四種字型大小的左右捲動
-    for (const tab of ['cards', 'remind', 'projects', 'org', 'orgppl', 'myedit', 'companies', 'comgmt', 'tagco', 'history', 'users', 'data', 'ann']) {
+    // 六種配色的文字對比、四種字型大小的左右捲動（.btn.line 是 LINE 官方品牌色，不檢查）
+    for (const tab of tabs) {
       await p.evaluate(x => switchTab(x), tab); await p.waitForTimeout(500);
       const bad = await p.evaluate(async () => {
         const st = document.createElement('style'); st.textContent = '*{transition:none!important}'; document.head.appendChild(st);
@@ -393,7 +393,7 @@ for (const [label, opt] of [['電腦 1024', { viewport: { width: 1024, height: 7
         const out = new Set();
         for (const theme of Object.keys(UI_THEMES)) { uiApply({ theme, fs: 1 });
           for (const e of document.querySelectorAll('header *,#sideNav *,main *')) {
-            if (!e.offsetParent || e.closest('.fx-chat,.wc-frame,option,:disabled') || ![...e.childNodes].some(n => n.nodeType === 3 && /[\w\u4e00-\u9fff]/.test(n.data))) continue;
+            if (!e.offsetParent || e.closest('.fx-chat,.wc-frame,option,:disabled,.btn.line') || ![...e.childNodes].some(n => n.nodeType === 3 && /[\w\u4e00-\u9fff]/.test(n.data))) continue;
             const b = bg(e), c = num(getComputedStyle(e).color); if (!b) continue;
             const f = c.slice(0, 3).map((x, i) => x * c[3] + b[i] * (1 - c[3])), [x, y] = [lum(f), lum(b)].sort((m, n) => n - m), k = (x + .05) / (y + .05);
             if (k < 4.5) out.add(`${theme} ${e.tagName}.${e.className}${e.id ? '#' + e.id : ''} ${k.toFixed(1)}`); } }

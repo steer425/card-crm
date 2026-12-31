@@ -38,7 +38,7 @@ input.mc-new,textarea.mc-new{background:var(--soft,#eaf1fe);border-color:var(--f
 .mc-show{gap:8px 14px}
 .mc-show label{font-size:calc(13px*var(--fs,1))}
 .mc-help{font-size:calc(13px*var(--fs,1));margin:10px 0;line-height:1.7}
-.mc-help summary{cursor:pointer;color:var(--pri,#1f6feb)}
+.mc-help summary{cursor:pointer;color:var(--soft-t,#1d4fa8)}
 .mc-help code{background:var(--hover,#f0f3f7);padding:1px 6px;border-radius:4px}
 .btn.line{background:#06c755;border-color:#06c755;color:#fff}
 .btn.line:hover{background:#05b04b}

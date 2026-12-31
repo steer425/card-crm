@@ -87,7 +87,7 @@ td.actions,td.nw{white-space:nowrap}
 /* ===== 雲端版新增 ===== */
 .center-view{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
 .login-box.wide{max-width:480px}
-.login-box a{color:var(--pri)}
+.login-box a{color:var(--soft-t)}
 textarea{resize:vertical}
 .pad{padding:16px 20px}
 .h{margin:18px 0 8px;font-size:calc(15px*var(--fs))}.pad>.h:first-child{margin-top:0}
@@ -104,7 +104,7 @@ textarea{resize:vertical}
 .ocr-line{display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:8px;align-items:center;padding:4px 0;border-bottom:1px dashed var(--line)}
 .ocr-line .txt{word-break:break-all}
 .ocr-line select{padding:4px 6px}
-.ocr-line.used .txt{color:var(--pri)}
+.ocr-line.used .txt{color:var(--soft-t)}
 .dup{background:var(--nt);border:1px solid var(--nt-l);color:var(--nt-t);padding:8px 12px;border-radius:8px;margin-top:8px;font-size:calc(13px*var(--fs))}
 a.btn{text-decoration:none;display:inline-block}
 @media (max-width:900px){.scan-grid{grid-template-columns:1fr}}
@@ -237,7 +237,7 @@ input.flash,textarea.flash{background:var(--okb);transition:background .2s}
 @media (max-width:760px){ .bq-form{grid-template-columns:1fr} }
 /* v1.5.0 可修改的辨識文字 */
 .ocr-line .ln-in,.ft-line .ln-in{width:100%;min-width:0;padding:5px 7px;border:1px solid var(--line);border-radius:5px;font:inherit;background:var(--card);box-sizing:border-box}
-.ocr-line.used .ln-in{color:var(--pri)}
+.ocr-line.used .ln-in{color:var(--soft-t)}
 .ln-in:focus{outline:2px solid var(--focus);border-color:var(--pri)}
 .ft-line{cursor:default}
 .ft-line .ln-in{flex:1}
@@ -310,7 +310,7 @@ table.tm td{padding:5px 4px;border-bottom:1px solid var(--line)}
 .pair-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--soft);border:1px solid var(--focus);color:var(--soft-t);padding:8px 12px;border-radius:8px;margin-bottom:10px;font-size:calc(13px*var(--fs))}
 .pair-bar.on{background:var(--okb);border-color:var(--okb-l);color:var(--okb-t)}.pair-bar .spacer{flex:1}
 .pair-qr .qr{width:240px;max-width:70vw;margin:8px auto;background:#fff;padding:4px;border:1px solid var(--line);border-radius:8px}.pair-qr .qr svg{display:block;width:100%;height:auto}
-.pair-qr .pair-st{text-align:center;font-weight:600;color:var(--pri)}.pair-qr input[data-url]{width:100%;margin-top:4px;font-size:calc(12px*var(--fs))}
+.pair-qr .pair-st{text-align:center;font-weight:600;color:var(--soft-t)}.pair-qr input[data-url]{width:100%;margin-top:4px;font-size:calc(12px*var(--fs))}
 .foot .spacer{flex:1}
 /* 手機拍名片頁 */
 .phone-page{background:var(--bg)}
@@ -328,11 +328,11 @@ table.tm td{padding:5px 4px;border-bottom:1px solid var(--line)}
 .ph-count{font-weight:600;color:var(--ok);text-align:center}
 @media (max-width:360px){.ph-sides{grid-template-columns:1fr}}
 .lb-note{margin-top:6px;font-size:calc(12px*var(--fs))}
-.ai-tag{display:inline-block;font-size:calc(11px*var(--fs));padding:1px 6px;border-radius:8px;background:var(--soft);color:var(--pri);margin-left:6px;font-weight:normal}
+.ai-tag{display:inline-block;font-size:calc(11px*var(--fs));padding:1px 6px;border-radius:8px;background:var(--soft);color:var(--soft-t);margin-left:6px;font-weight:normal}
 /* AI 設定 */
 .ai-box{font-size:calc(13px*var(--fs))}.ai-steps{margin:4px 0 10px;padding-left:20px}.ai-steps li{margin:4px 0}.ai-steps ul{margin:2px 0;padding-left:18px}
 .ai-form{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:8px 0}.ai-form input[type=number]{width:90px}.ai-form select{width:auto}
-.ai-help{margin-top:8px}.ai-help summary{cursor:pointer;color:var(--pri)}.ai-help li{margin:4px 0}
+.ai-help{margin-top:8px}.ai-help summary{cursor:pointer;color:var(--soft-t)}.ai-help li{margin:4px 0}
 
 /* ---- 共用清單元件（listview.js，規則見 rules.md）---- */
 .lv-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--thead)}
@@ -430,7 +430,7 @@ table.lv-fixed td,table.lv-fixed th{overflow:hidden;text-overflow:ellipsis;word-
 .lv-cols{max-height:340px;overflow:auto;min-width:170px}
 .lv-cols label{display:flex;align-items:center;gap:6px;margin:0;padding:4px 10px;color:var(--text);font-size:calc(13px*var(--fs));cursor:pointer;white-space:nowrap}
 .lv-cols label:hover{background:var(--hover)}
-.lv-cols button{border-top:1px solid var(--line)!important;margin-top:4px;color:var(--pri)}
+.lv-cols button{border-top:1px solid var(--line)!important;margin-top:4px;color:var(--soft-t)}
 /* 客戶名片清單縮圖 */
 .cl-thumb{width:80px;aspect-ratio:1.75;object-fit:cover;border:1px solid var(--line);border-radius:4px;display:block;background:var(--hover)}
 .cl-noimg{display:inline-block;width:80px;text-align:center;font-size:calc(11px*var(--fs));color:var(--muted);background:var(--hover);border-radius:4px;line-height:44px}
