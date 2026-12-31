@@ -8,6 +8,7 @@ const { chromium } = require('playwright');
 const BASE = process.env.BASE || 'http://localhost:8788';
 // [分頁, 功能名稱, 必須看得到的元素（CSS selector）]
 const FEATURES = [
+  ['ann', '系統公告（未讀提示、管理員新增與管理）', ['#annAdd', '#annFilter', '#annList [data-lv-view]', '#annList [data-an=edit]']],
   ['cards', '客戶名片：查詢與清單', ['#searchForm', '#cardList [data-lv-view]', '#cardList [data-lv-colbtn]', '#cardList [data-lv-exp]', '#btnBulkOwner', '#btnTransfer']],
   ['add', '新增客戶（相機、上傳照片、正反面）', ['#tab-add .scan-grid', '#btnCam', '#addSides .add-side[data-side=front]', '#addSides .add-side[data-side=back]']],
   ['remind', '重要日期提醒（近期提醒、清單、新增、同步到 Google 行事曆）', ['#rmSoon', '#rmNew', '#rmCal', '#rmFind', '#rmList [data-lv-view]', '#rmList [data-lv-exp]']],
@@ -346,6 +347,61 @@ for (const [label, opt] of [['電腦 1024', { viewport: { width: 1024, height: 7
     ok((await p.textContent('.modal')).includes('臨時密碼') && !(await p.locator(`#pwList [data-pwreset="${mail}"]`).count()), `${label}｜帳號管理：重設密碼取得臨時密碼，申請結案`);
     ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}｜帳號管理沒有左右捲動`);
     await p.evaluate(async m => { document.querySelectorAll('#modalRoot > *').forEach(x => x.remove()); await api('users/' + encodeURIComponent(m), { method: 'DELETE' }); }, mail);
+  }
+  // v1.27.0 設置、系統公告、版本日期
+  {
+    await p.evaluate(() => localStorage.setItem('crm_dev_email', 'admin@example.com')); await ctx.clearCookies();
+    const load = async h => { await p.goto(BASE + '/robots.txt'); await p.goto(BASE + '/' + (h || '')); await p.waitForSelector('#cardList .lv-bar', { state: 'attached' }); await p.waitForFunction(() => annRows.length > 0); };
+    const open = async () => { if (mobile) { await p.click('#navToggle'); await p.waitForTimeout(300); } };
+    await load();
+    await p.evaluate(async () => { await api('prefs/ann_read', { method: 'PUT', body: { v: [] } }); await api('prefs/ui', { method: 'PUT', body: { v: { theme: 'blue', fs: 1 } } }); }); await load();
+    ok(/^v\d+\.\d+\.\d+\d{4}-\d{2}-\d{2}$/.test(await p.textContent('#verBtn')) && await p.isVisible('#verBtn small'), `${label}｜標題列：版本號＋修改日期`);
+    ok(await p.isVisible('#annBar') && Number(await p.textContent('#annBadge')) >= 1, `${label}｜公告：未讀提示條與數字`);
+    for (let i = 0; i < 20 && await p.isVisible('#annBar'); i++) { await p.click('#annBar [data-ok]'); await p.waitForTimeout(400); }
+    await load(); ok(!(await p.isVisible('#annBar')), `${label}｜公告：按「知道了」後重新整理不再提示`);
+    await open(); await p.click('#navAnn'); await p.waitForTimeout(400);
+    const t = '<b>UI 公告</b>' + Date.now().toString(36);
+    await p.click('#annAdd'); await p.fill('.modal #anT', t); await p.fill('.modal #anB', '第一行\n第二行');
+    ok(await p.evaluate(() => new Date(document.querySelector('#anE').value) - new Date(document.querySelector('#anS').value)) === 3 * 86400000, `${label}｜公告：下架時間預設三天後`);
+    await p.click('.modal [data-y]'); await p.waitForSelector('.modal', { state: 'detached' }); await p.waitForTimeout(300);
+    ok((await p.textContent('#annBar')).includes(t), `${label}｜公告：新增後出現提示，內容不會被當成網頁語法`);
+    const act = async a => { await p.click(`#annList [data-an=${a}][data-id="${await p.evaluate(x => annRows.find(r => r.title === x).id, t)}"]`); };
+    await act('down'); await p.click('.modal [data-y]'); await p.waitForTimeout(500);
+    ok(!(await p.isVisible('#annBar')) && await p.evaluate(x => annState(annRows.find(r => r.title === x)), t) === '已下架', `${label}｜公告：下架`);
+    await act('del'); await p.click('.modal [data-y]'); await p.waitForTimeout(500);
+    ok(await p.evaluate(x => annState(annRows.find(r => r.title === x)), t) === '已刪除', `${label}｜公告：刪除`);
+    // 設置
+    await open(); const sb = await p.locator('#btnSettings').boundingBox();
+    ok(sb.x < 20 && opt.viewport.height - sb.y - sb.height < 14, `${label}｜設置：固定在左下角`);
+    await p.click('#btnSettings'); await p.click('.modal label:has([name=setTh][value=dark])'); await p.click('.modal label:has([name=setFs][value="1.3"])');
+    const look = () => p.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).fontSize].join());
+    ok(await look() === 'dark,18.2px', `${label}｜設置：點選立即預覽`);
+    await p.click('.modal [data-n]'); ok(await look() === 'blue,14px', `${label}｜設置：取消恢復原樣`);
+    await open(); await p.click('#btnSettings'); await p.click('.modal label:has([name=setTh][value=green])'); await p.click('.modal label:has([name=setFs][value="1.15"])'); await p.selectOption('.modal #setHome', 'tags');
+    await p.click('.modal [data-y]'); await p.waitForSelector('.modal', { state: 'detached' });
+    await p.evaluate(() => localStorage.removeItem('crm_ui')); await load();
+    ok((await look()).startsWith('green,16.1') && await p.isVisible('#tab-tags'), `${label}｜設置：換電腦（沒有快取）也一樣，並先開啟選的功能`);
+    // 六種配色的文字對比、四種字型大小的左右捲動（.btn.line 是 LINE 官方品牌色，不檢查）
+    for (const tab of tabs) {
+      await p.evaluate(x => switchTab(x), tab); await p.waitForTimeout(500);
+      const bad = await p.evaluate(async () => {
+        const st = document.createElement('style'); st.textContent = '*{transition:none!important}'; document.head.appendChild(st);
+        const num = c => { const m = c.match(/[\d.]+/g).map(Number); return m.length < 4 ? [...m, 1] : m; };
+        const lum = c => { const v = c.slice(0, 3).map(x => { x /= 255; return x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };
+        const bg = e => { const l = []; for (; e; e = e.parentElement) { const s = getComputedStyle(e); if (s.backgroundImage !== 'none') return null; const c = num(s.backgroundColor); if (c[3]) l.push(c); if (c[3] === 1) break; }
+          let r = [255, 255, 255]; for (const c of l.reverse()) r = r.map((x, i) => x * (1 - c[3]) + c[i] * c[3]); return r; };
+        const out = new Set();
+        for (const theme of Object.keys(UI_THEMES)) { uiApply({ theme, fs: 1 });
+          for (const e of document.querySelectorAll('header *,#sideNav *,main *')) {
+            if (!e.offsetParent || e.closest('.fx-chat,.wc-frame,option,:disabled,.btn.line') || ![...e.childNodes].some(n => n.nodeType === 3 && /[\w\u4e00-\u9fff]/.test(n.data))) continue;
+            const b = bg(e), c = num(getComputedStyle(e).color); if (!b) continue;
+            const f = c.slice(0, 3).map((x, i) => x * c[3] + b[i] * (1 - c[3])), [x, y] = [lum(f), lum(b)].sort((m, n) => n - m), k = (x + .05) / (y + .05);
+            if (k < 4.5) out.add(`${theme} ${e.tagName}.${e.className}${e.id ? '#' + e.id : ''} ${k.toFixed(1)}`); } }
+        for (const [fs] of UI_SIZES) { uiApply({ theme: 'blue', fs }); if (document.documentElement.scrollWidth > innerWidth + 1) out.add(`字型 ${fs} 左右捲動 ${document.documentElement.scrollWidth}`); }
+        uiApply(ui); st.remove(); return [...out]; });
+      ok(!bad.length, `${label}｜${tab}：六種配色看得清楚、四種字型大小沒有左右捲動${bad.length ? '：' + bad.slice(0, 12).join('；') : ''}`);
+    }
+    await p.evaluate(async () => { await uiSave(UI_DEFAULT); });
   }
   await ctx.close();
 }

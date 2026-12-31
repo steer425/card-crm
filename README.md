@@ -1,6 +1,6 @@
 # card-crm
 
-FutureMed Custom Relationship Management：名片客戶管理雲端版。目前版本：v1.26.0（畫面左上角，點版本號可看更新紀錄）。
+FutureMed Custom Relationship Management：名片客戶管理雲端版。目前版本：v1.27.0（2026-12-31；畫面左上角，點版本號可看更新紀錄）。
 
 - 前端：`public/`（純 HTML + JS，無建置步驟）
 - 後端：Cloudflare Workers（`src/worker.js`：`/api/*` → `lib/api.js`，其餘由 `public/` 靜態資源提供），設定在 `wrangler.jsonc`
@@ -37,6 +37,8 @@ FutureMed Custom Relationship Management：名片客戶管理雲端版。目前�
 | 清空資料庫 | 管理員限定：須先下載名片 JSON、輸入「清空資料庫」確認；刪除全部名片（含標籤）與掃描暫存，帳號、備份、操作紀錄保留；清空前自動備份（類型「清空前」）；圖片可選擇一併刪除 |
 | 我的帳號／重設密碼 | 每人可設定帳號名稱與修改密碼；管理員可重設密碼（產生臨時密碼，對方登入後必須改） |
 | Google／LINE 登入 | `lib/oauth.js`、`public/oauth.js`（v1.26.0）：授權碼流程＋state／nonce／PKCE；綁定既有帳號要輸入密碼，新的人用 Google／LINE 驗證後申請、管理員核准。沒設定金鑰時不顯示按鈕 |
+| 設置 | 左下角 ⚙️（v1.27.0，`public/ui-boot.js`、`public/settings.js`）：字型大小、六種配色、登入後先開啟的功能、選單預設收合；存在個人設定 `ui`，換電腦也一樣 |
+| 系統公告 | `lib/announce.js`、`public/announce.js`（v1.27.0）：系統管理員新增、修改、下架、刪除公告，預設發布三天、逾期自動下架；每次上版自動發布更新公告（只在 `PROD_HOST` 指定的正式網址） |
 | 忘記密碼 | 登入頁送出申請（帳號＋聯絡方式），系統管理員在「帳號管理」看到後聯絡本人並重設 |
 | 預設公司 | 申請帳號時可選公司；沒選的核准後進「人人股份有限公司」（看不到任何客戶名片、成員互相看不到），系統管理員在「帳號管理」勾選多人「更改公司」 |
 | 公司申請確認 | 個人做好名片後選公司送請確認；公司名片管理員確認（加入公司、設定人員狀態）或否決（名片暫停瀏覽，顯示「名片確認中」） |
@@ -52,6 +54,7 @@ FutureMed Custom Relationship Management：名片客戶管理雲端版。目前�
 | --- | --- | --- |
 | `wrangler.jsonc` | D1 資料庫 | 綁定名稱 `DB`、資料庫名稱 `card-crm`（部署時自動建立或沿用同名資料庫） |
 | （選用）`wrangler.jsonc` | D1 圖片資料庫 | 目前圖片存在 `DB` 的 `images` 資料表。免費方案每個資料庫上限 500MB，約可放 1,000 張名片的正反面；不夠時可加綁定 `IMG` 指向第二個資料庫（舊圖片需搬移） |
+| `wrangler.jsonc` | `PROD_HOST` | 正式網站的網域。只有這個網址會自動發布「系統更新」公告；換網址時要改 |
 | Worker → 設定 → 變數和祕密 | `ADMIN_EMAILS` | 初始管理員 Email（多個用逗號分隔；只在 Access 登入時生效，自行申請帳號的不會自動成為管理員） |
 | 同上（類型選「祕密」） | `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` | Google 登入。Google Cloud Console 建立「網頁應用程式」OAuth 用戶端，重新導向 URI 填 `https://<網站>/api/oauth/google/callback` |
 | 同上（類型選「祕密」） | `LINE_CHANNEL_ID`、`LINE_CHANNEL_SECRET` | LINE 登入。LINE Developers 的 LINE Login channel，Callback URL 填 `https://<網站>/api/oauth/line/callback`，channel 要改成 Published 其他人才能用 |
@@ -78,6 +81,6 @@ npm test             # 另開一個終端機執行；SEED=名片.json npm test �
 
 ## 版本規則
 
-每次更新上線：`public/version.js` 的 `APP_VERSION` 加一（主.次.修：大改版／新功能／修正），並在 `CHANGELOG` 最上面加一筆；README 開頭的版本號一併更新。
+每次更新上線：`public/version.js` 的 `APP_VERSION` 加一（主.次.修：大改版／新功能／修正），並在 `CHANGELOG` 最上面加一筆（含修改日期，上線後會自動成為系統公告）；README 開頭的版本號一併更新。
 
 客戶資料不要提交到這個 repo。初始資料請由管理員在「資料與備份」頁匯入。

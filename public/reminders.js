@@ -69,7 +69,7 @@ function rmRender(reset){
   $('#rmStat').textContent=`共 ${rmData.length} 個提醒`;
   rmLV.set(list,reset);
   const soon=rows.filter(r=>r.due).sort((a,b)=>a.left-b.left);
-  $('#rmSoon').innerHTML=`<h3 style="margin:0 0 8px">🔔 近期提醒 <span class="muted" style="font-size:13px;font-weight:400">（依各提醒的「提前通知」天數）</span></h3>`+(soon.length
+  $('#rmSoon').innerHTML=`<h3 style="margin:0 0 8px">🔔 近期提醒 <span class="muted" style="font-size:calc(13px*var(--fs));font-weight:400">（依各提醒的「提前通知」天數）</span></h3>`+(soon.length
     ?`<div class="rm-soon">${soon.map(r=>`<div class="rm-item ${r.left===0?'today':''}"><div><b class="rm-due">${esc(rmLeftTxt(r))}</b> <span class="muted">${esc(rmNextTxt(r))}</span><br>
       ${RC.KINDS[r.kind].icon} <b>${esc(r.person)}</b> ${esc(rmWhat(r))}${rmNth(r)?`（${esc(rmNth(r))}）`:''}${r.company?`<br><span class="muted">${esc(r.company)}</span>`:''}</div>
       <div class="rm-acts">${r.phone?`<a class="btn sm" href="tel:${esc(r.phone.replace(/[^\d+#]/g,''))}">📞</a> `:''}${rmActs(r,true)}</div></div>`).join('')}</div>`

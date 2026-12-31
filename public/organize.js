@@ -130,7 +130,7 @@ function coRenderRight(){
   const list=g.cards.filter(c=>!coDept||deptOf(c)===coDept);
   const tagCount=new Map(); g.cards.forEach(c=>tagsOf(c).forEach(t=>tagCount.set(t,(tagCount.get(t)||0)+1)));
   $('#coHead').innerHTML=`<div><b class="co-title">${esc(g.name)}</b>${coDept?` <span class="muted">／ ${esc(coDept)}</span> <button class="btn sm" data-alldept>看全部部門</button>`:''}</div>
-    <div class="muted" style="font-size:12px;margin-top:2px">共 ${g.cards.length} 位窗口、${g.depts.length} 個部門${g.abbr?'　英文：'+esc(g.abbr):''}${g.aliases.length>1?'　名稱寫法：'+g.aliases.map(esc).join('、'):''}</div>
+    <div class="muted" style="font-size:calc(12px*var(--fs));margin-top:2px">共 ${g.cards.length} 位窗口、${g.depts.length} 個部門${g.abbr?'　英文：'+esc(g.abbr):''}${g.aliases.length>1?'　名稱寫法：'+g.aliases.map(esc).join('、'):''}</div>
     ${tagCount.size?`<div style="margin-top:4px">${[...tagCount.entries()].sort((a,b)=>b[1]-a[1]).map(([t,n])=>`<span class="chip sm">${esc(t)} ${n}</span>`).join('')}</div>`:''}
     ${typeof coExtraHead==='function'?coExtraHead(g):''}`;
   coLV.set(list,coLV._key!==g.key+'|'+coDept); coLV._key=g.key+'|'+coDept;

@@ -1585,6 +1585,40 @@ ok(['user_apply', 'user_approve', 'card_create', 'card_update', 'card_delete', '
   for (const m of [M(1), self, pwu, rej, M(1).replace('@test.tw', '@gmail.com')]) await call(ADMIN, 'users/' + E_(m), 'DELETE');
 }
 
+// ---- v1.27.0 系統公告、設置 ----
+{
+  const D = 86400000, get = async (who, q = '') => (await call(who, 'announcements' + q)).data.rows;
+  const vs = {}; vm.runInNewContext(fs.readFileSync(new URL('../public/version.js', import.meta.url), 'utf8') + ';this.V=AppVersion;', vs);
+  ok(vs.V.version === vs.V.log[0].v && /^\d{4}-\d{2}-\d{2}$/.test(vs.V.date), `版本：APP_VERSION 與更新紀錄第一筆一致（v${vs.V.version} ${vs.V.date}）`);
+  ok((await call(null, 'announcements')).status === 401, '公告：未登入看不到');
+  await Promise.all([get(VW), get(ED), get(ADMIN)]);
+  const rel = (await get(ADMIN, '?all=1')).filter(x => x.ver === vs.V.version);
+  ok(rel.length === 1 && rel[0].kind === 'release' && rel[0].end_at - rel[0].start_at === 3 * D && rel[0].title.includes(vs.V.date), '公告：上版自動發布一則，三天，不重複');
+  ok((await call(VW, 'announcements', 'POST', { title: 'x', body: 'y' })).status === 403 && (await call(ED, 'announcements', 'POST', { title: 'x', body: 'y' })).status === 403, '公告：不是系統管理員不能新增');
+  ok((await call(ADMIN, 'announcements', 'POST', { title: ' ', body: 'y' })).status === 400, '公告：沒有標題被拒');
+  ok((await call(ADMIN, 'announcements', 'POST', { title: 'x', body: 'y', start_at: Date.now(), end_at: Date.now() - 1 })).status === 400, '公告：下架早於發布被拒');
+  const T = '測試公告' + uniq; r = await call(ADMIN, 'announcements', 'POST', { title: T, body: '內容' });
+  const id = r.data.id, one = async () => (await get(ADMIN, '?all=1')).find(x => x.id === id), seen = async () => (await get(VW)).some(x => x.id === id);
+  let a = await one();
+  ok(r.status === 201 && a.end_at - a.start_at === 3 * D && await seen(), '公告：新增後預設發布三天，大家都看得到');
+  ok(!('by_email' in (await get(VW))[0]) && !(await get(VW, '?all=1')).some(x => x.deleted || x.end_at <= Date.now()), '公告：一般人拿不到管理資料');
+  ok((await call(VW, 'announcements/' + id, 'PUT', a)).status === 403 && (await call(VW, 'announcements/' + id, 'DELETE')).status === 403 && (await call(VW, `announcements/${id}/restore`, 'POST', {})).status === 403, '公告：一般人不能修改、刪除、還原');
+  ok((await call(ADMIN, 'announcements/' + id, 'PUT', { ...a, title: T + '改' })).status === 200 && (await one()).title === T + '改', '公告：修改');
+  ok((await call(ADMIN, 'announcements/' + id, 'PUT', a)).status === 409, '公告：用舊內容覆蓋別人剛改的被擋（409）');
+  a = await one(); await call(ADMIN, 'announcements/' + id, 'PUT', { ...a, start_at: Date.now() - 4 * D, end_at: Date.now() - D });
+  ok(!(await seen()) && !!(await one()), '公告：逾期自動下架，管理員仍查得到');
+  a = await one(); await call(ADMIN, 'announcements/' + id, 'PUT', { ...a, start_at: Date.now() + D, end_at: Date.now() + 4 * D });
+  ok(!(await seen()), '公告：還沒到發布時間看不到');
+  a = await one(); await call(ADMIN, 'announcements/' + id, 'PUT', { ...a, start_at: Date.now() - 1000, end_at: Date.now() + D });
+  ok(await seen(), '公告：再發布');
+  await call(ADMIN, 'announcements/' + id, 'DELETE'); ok(!(await seen()) && (await one()).deleted === 1, '公告：刪除只做標記');
+  await call(ADMIN, `announcements/${id}/restore`, 'POST', {}); ok(await seen(), '公告：還原');
+  await call(ADMIN, 'announcements/' + id, 'DELETE');
+  const logs = (await call(ADMIN, 'audit')).data.logs;
+  ok(['ann_create', 'ann_update', 'ann_delete', 'ann_restore'].every(x => logs.some(l => l.action === x)), '公告：都有操作紀錄');
+  ok((await call(VW, 'prefs/ui', 'PUT', { v: { theme: 'green', fs: 1.15 } })).status === 200 && (await call(VW, 'prefs')).data.prefs.ui.theme === 'green' && !((await call(ED, 'prefs')).data.prefs.ui), '設置：存在自己的帳號，不影響別人');
+}
+
 // ---- 清空資料庫（最後才做；做完從清空前備份還原）----
 {
   const before = (await call(ADMIN, 'wipe')).data;
